@@ -19,7 +19,7 @@
 
 | 步骤 | 目标 | 核心插件/包 | 状态 |
 | --- | --- | --- | --- |
-| Step 0 | 建立插件工作区与 `cordis.patch.yml` 空壳挂接 | `dsh-mcode-bundle` 空壳 | 未启动 |
+| Step 0 | 建立插件工作区与 `cordis.patch.yml` 空壳挂接 | `dsh-mcode-bundle` 空壳 + `dsh-plugin-mcode-shell` | ✅ 已完成 |
 | Step 1 | 先落地与工具链正交的上下文压缩投影（态射 B） | `dsh-plugin-mcode-compactor` | 未启动 |
 | Step 2 | 在接入工具前先锁定 Turn 内前缀，护住 KV Cache | `dsh-plugin-mcode-prefix-freeze` | 未启动 |
 | Step 3 | 剥离核心红利：QuickJS Wasm 沙箱 + TS 签名折叠 + `run_code` | `dsh-plugin-mcode-ptc-quickjs` | 未启动 |
@@ -33,11 +33,16 @@
 
 ## 当前状态
 
-**项目初始化阶段（文档与许可证已就绪，尚未开始任何插件实现）。**
+**Step 0 已完成：插件工作区与可逆空壳插件已落地并通过真实 headless 验证。**
 
 - 已包含：项目说明、设计文档、分步骤路线图、`.gitignore`、开源许可证。
-- 未包含：任何插件实现代码、任何对 mcode 或 dsh 专有源码的复制。
-- **Step 0 尚未启动。**
+- 已建立 `dsh-mcode-bundle/` 工作区与 `dsh-plugin-mcode-shell` 空壳插件，附带 `cordis.patch.yml` 挂载示例与隔离 headless 验证夹具。
+- 未包含：任何对 mcode 或 dsh 专有源码的直接复制；摘要提示词与预算思路的移植出处见 `NOTICE.md`（后续步骤补充）。
+- **Step 1、Step 2 尚未启动。**
+
+## 快速开始
+
+`dsh-mcode-bundle/` 是独立外挂插件工作区，不改 dsh 核心源码。其 `cordis.patch.yml` 是可直接传给 `--patch` 的挂载示例，包内说明见 [dsh-mcode-bundle/README.md](dsh-mcode-bundle/README.md)。
 
 ## 许可证
 

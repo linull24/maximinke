@@ -5,13 +5,13 @@
 - 每一步都在 headless 模式下独立跑通、独立验收；
 - 从底向上按 Coeffect 偏序推进，不跳过前置 Seam；
 - 卸载即回滚（Cordis 可逆效应），日志可重放（Model-visible means logged）；
-- 当前所有步骤均为 **未启动**，本仓库暂不包含任何插件实现代码。
+- Step 0 已完成；其余步骤按 Coeffect 偏序逐步推进。
 
 ## 总览
 
 | 步骤 | 代数位置 | 交付物 | 状态 |
 | --- | --- | --- | --- |
-| Step 0 | 挂接基础 | `dsh-mcode-bundle` 空壳 + `cordis.patch.yml` 挂载说明 | 未启动 |
+| Step 0 | 挂接基础 | `dsh-mcode-bundle` 空壳 + `cordis.patch.yml` 挂载说明 | ✅ 已完成 |
 | Step 1 | 态射 B（与链 A 正交） | `dsh-plugin-mcode-compactor` | 未启动 |
 | Step 2 | 链 A 护栏 | `dsh-plugin-mcode-prefix-freeze` | 未启动 |
 | Step 3 | 链 A 核心 | `dsh-plugin-mcode-ptc-quickjs` | 未启动 |
@@ -27,9 +27,9 @@
 
 **验收点**
 
-- [ ] 运行 `dsh --profile headless "ping"`，确认空壳插件的 `apply(ctx)` 被执行。
-- [ ] 进程退出时，`ctx.effect()` 返回的 disposer 被正常触发。
-- [ ] 注释掉 patch 中的插件条目后，dsh 可正常启动，证明挂接可启停。
+- [x] 运行 `dsh --profile headless "ping"`，确认空壳插件的 `apply(ctx)` 被执行（在隔离 `DSH_HOME` 下用真实 headless 与确定性夹具模型验证）。
+- [x] 进程退出时，`ctx.effect()` 返回的 disposer 被正常触发（`probeFile` 记录 apply/dispose 两条 JSONL）。
+- [x] 注释掉 patch 中的插件条目后，dsh 可正常启动，证明挂接可启停。
 
 ## Step 1：落地态射 B —— `dsh-plugin-mcode-compactor`
 

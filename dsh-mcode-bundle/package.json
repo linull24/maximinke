@@ -1,0 +1,15 @@
+{
+  "name": "dsh-mcode-bundle",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "External Cordis plugin bundle workspace for maximinke: reversible dsh plugins ported step by step from MCode.",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test:unit": "node --test packages/shell/test/*.test.js packages/compactor/test/*.test.js packages/prefix-freeze/test/*.test.js",
+    "verify:dsh": "node scripts/verify-dsh.mjs"
+  }
+}

@@ -1,0 +1,15 @@
+# maximinke overlay example for a dsh profile.
+# Apply as an extra patch layer:
+#   dsh --profile headless --patch <path-to-this-file> "ping"
+# Or paste the insert rows into $DSH_HOME/profiles/<profile>/cordis.patch.yml.
+#
+# Install package names into the profile first (for example with
+# `dsh plugin --profile <profile> add link:<path-to-package>`), or keep the
+# packages inside the profile and reference them by path beside the patch.
+# To disable a mount, comment out its row or add `disabled: true`.
+
+- insert:
+    - id: mcode-shell
+      name: dsh-plugin-mcode-shell
+      config:
+        probeFile: ''
