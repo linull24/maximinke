@@ -1,0 +1,27 @@
+{
+  "name": "dsh-plugin-mcode-prefix-freeze",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Turn-scoped system-prompt and tool-set prefix freeze for dsh: snapshots on Turn start, hides mid-Turn tool hot-plugs until the next turnBoundary, and clears on dispose.",
+  "type": "module",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json",
+    "./src/*": "./src/*"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "src",
+    "README.md"
+  ],
+  "license": "MIT",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*"
+  }
+}

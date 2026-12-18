@@ -288,6 +288,87 @@ async function main() {
     }
 
     if (process.env.MINKE_STEP1_ONLY === '1') return
+
+    // ---- Step 2: Turn prefix freeze, mid-Turn hot plug buffering, next-turn refresh, disposer cleanup ----
+    {
+      const prefixLog = join(homeDir, 'step2-prefix-llm.jsonl')
+      const probeLog = join(homeDir, 'step2-probe.jsonl')
+      const freezeProbe = join(homeDir, 'step2-freeze-probe.jsonl')
+      const prefixPatch = patchYaml({
+        rows: [
+          fixtureRow(prefixLog, 'prefix', { contextWindow: 128000, defaultMaxTokens: 4096 }),
+          {
+            id: 'mcode-prefix-freeze',
+            name: 'dsh-plugin-mcode-prefix-freeze',
+            config: { enabled: true, probeFile: freezeProbe },
+          },
+          {
+            id: 'verify-probe',
+            name: '@mcode-fixture/verify-probe',
+            config: {
+              logFile: probeLog,
+              hotLoadTurn: 1,
+              hotLoadAtStep: 2,
+              hotToolName: 'mcode_hot_tool',
+              followupAfterTurn: 1,
+              followupText: 'next turn task',
+            },
+          },
+        ],
+      })
+      const run = runHeadless(homeDir, 'step2-prefix.yml', prefixPatch, ['prefix task'])
+      assert.equal(run.status, 0, run.stderr)
+      assert.match(run.stdout, /prefix-turn-finished/)
+
+      const mainCalls = parseJsonLines(prefixLog).filter(entry => entry.purpose === null)
+      assert.equal(mainCalls.length, 4, 'expected 3 steps in turn 1 plus 1 step in turn 2')
+      const turn1Calls = mainCalls.slice(0, 3)
+      const turn2Call = mainCalls[3]
+      const toolsBytes = turn1Calls.map(entry => JSON.stringify(entry.tools))
+      assert.equal(toolsBytes[1], toolsBytes[0], 'step 2 tool definitions must match step 1 byte for byte')
+      assert.equal(toolsBytes[2], toolsBytes[0], 'step 3 tool definitions must match step 1 byte for byte')
+      const systemBytes = turn1Calls.map(entry => JSON.stringify(entry.messages[0]))
+      assert.equal(systemBytes[1], systemBytes[0], 'step 2 system prompt must match step 1 byte for byte')
+      assert.equal(systemBytes[2], systemBytes[0], 'step 3 system prompt must match step 1 byte for byte')
+      for (const entry of turn1Calls) {
+        assert.equal(entry.tools.some(tool => tool.name === 'mcode_hot_tool'), false,
+          'hot-loaded tool must stay hidden during the rest of turn 1')
+      }
+      assert.equal(turn2Call.tools.some(tool => tool.name === 'mcode_hot_tool'), true,
+        'hot-loaded tool must enter the frozen view at the next turn boundary')
+      assert.ok(turn2Call.tools.length > turn1Calls[0].tools.length)
+
+      const probeRows = parseJsonLines(probeLog)
+      const hotLoad = probeRows.find(entry => entry.kind === 'hot-load')
+      assert.ok(hotLoad, 'probe must hot-load a Cordis tool plugin during turn 1 step 2')
+      assert.equal(hotLoad.turn, 1)
+      assert.equal(hotLoad.step, 2)
+      assert.ok(probeRows.some(entry => entry.kind === 'followup' && entry.turn === 1))
+      const preSteps = probeRows.filter(entry => entry.kind === 'pre-step')
+      assert.ok(preSteps.length >= 4)
+      const turn1Step3 = preSteps.find(entry => entry.turn === 1 && entry.step === 3)
+      assert.ok(turn1Step3)
+      assert.equal(turn1Step3.snapshotTurn, 1, 'turn 1 snapshot must persist through step 3')
+      assert.equal(turn1Step3.snapshotToolCount, turn1Calls[0].tools.length)
+      const turn2Step1 = preSteps.find(entry => entry.turn === 2 && entry.step === 1)
+      assert.ok(turn2Step1)
+      assert.equal(turn2Step1.snapshotTurn, 2, 'turn 2 must refresh its own snapshot')
+      assert.equal(turn2Step1.snapshotToolCount, turn2Call.tools.length)
+
+      const freezeRows = parseJsonLines(freezeProbe)
+      const snapshots = freezeRows.filter(entry => entry.event === 'snapshot')
+      assert.equal(snapshots.length, 2, 'one snapshot per turn')
+      assert.equal(snapshots[0].turn, 1)
+      assert.equal(snapshots[0].toolNames.includes('mcode_hot_tool'), false)
+      assert.equal(snapshots[1].turn, 2)
+      assert.equal(snapshots[1].toolNames.includes('mcode_hot_tool'), true)
+      assert.ok(freezeRows.some(entry => entry.event === 'release' && entry.reason === 'turn-start'))
+      const disposeRow = freezeRows.find(entry => entry.event === 'dispose')
+      assert.ok(disposeRow, 'prefix-freeze disposer must run')
+      assert.equal(disposeRow.remainingSnapshots, 0, 'disposer must clear the frozen snapshot Map')
+      assert.equal(disposeRow.remainingPending, 0, 'disposer must clear pending presentations')
+      record('Step 2 prefix-freeze', 'turn 1 steps 1-3 byte-identical prefixes; hot tool hidden until turn 2; disposer cleared snapshot map')
+    }
   } finally {
     if (!keep) rmSync(homeDir, { recursive: true, force: true })
     else console.log('kept DSH_HOME: ' + homeDir)

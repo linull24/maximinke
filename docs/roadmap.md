@@ -13,7 +13,7 @@
 | --- | --- | --- | --- |
 | Step 0 | 挂接基础 | `dsh-mcode-bundle` 空壳 + `cordis.patch.yml` 挂载说明 | ✅ 已完成 |
 | Step 1 | 态射 B（与链 A 正交） | `dsh-plugin-mcode-compactor` | ✅ 已完成 |
-| Step 2 | 链 A 护栏 | `dsh-plugin-mcode-prefix-freeze` | 未启动 |
+| Step 2 | 链 A 护栏 | `dsh-plugin-mcode-prefix-freeze` | ✅ 已完成 |
 | Step 3 | 链 A 核心 | `dsh-plugin-mcode-ptc-quickjs` | 未启动 |
 | Step 4 | 链 A 上游（按需） | `dsh-plugin-mcode-tool-search` | 未启动 |
 | Step 5 | 链 C（与链 A 正交） | `dsh-bundle-mcode-bunny` | 未启动 |
@@ -56,9 +56,9 @@
 
 **验收点**
 
-- [ ] 在多步工具调用的 Turn 中途热加载一个测试工具插件，检查发往 LLM 的原始请求日志。
-- [ ] 确认该 Turn 内后续 Step 的工具定义前缀字节级一致。
-- [ ] 卸载插件后快照状态被清空，无残留监听器。
+- [x] 在多步工具调用的 Turn 中途热加载一个测试工具插件，检查发往 LLM 的原始请求日志（真实 headless 同进程多 Turn，探针在第 1 Turn 第 2 Step 热加载 Cordis 工具插件）。
+- [x] 确认该 Turn 内后续 Step 的工具定义前缀字节级一致（第 1/2/3 Step 的 tools 与 system 首消息 JSON 逐字节一致；热加载工具被屏蔽至下一 Turn）。
+- [x] 卸载插件后快照状态被清空，无残留监听器（disposer 记录 remainingSnapshots=0 / remainingPending=0，单测覆盖 clear 及 release 幂等）。
 
 ## Step 3：剥离核心红利 —— `dsh-plugin-mcode-ptc-quickjs`
 

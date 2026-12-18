@@ -10,6 +10,7 @@ dsh-mcode-bundle/
   packages/
     shell/                # dsh-plugin-mcode-shell（Step 0 空壳）
     compactor/            # dsh-plugin-mcode-compactor（Step 1 压缩投影）
+    prefix-freeze/        # dsh-plugin-mcode-prefix-freeze（Step 2 Turn 前缀冻结）
   tests/fixtures/         # 隔离 headless 验证夹具（非生产插件）
   scripts/                # 验证脚本
 ```
@@ -35,6 +36,14 @@ dsh --profile headless --patch dsh-mcode-bundle/cordis.patch.yml "ping"
 ```
 
 `probeFile` 仅用于隔离验证：非空时在激活与卸载时各写一行 JSONL；生产使用保持为空。
+
+## 已实现插件
+
+- `packages/shell`：Step 0 可逆空壳 `dsh-plugin-mcode-shell`。
+- `packages/compactor`：Step 1 `dsh-plugin-mcode-compactor`，详见该包 README 与仓库 `NOTICE.md`。
+- `packages/prefix-freeze`：Step 2 `dsh-plugin-mcode-prefix-freeze`，提供 `mcodePrefixFreeze` 服务与 Turn 快照冻结。
+
+完整挂载示例见 `cordis.patch.yml`；使用 compactor 时建议同时关闭 dsh 自带的 `compaction-basic.auto`。
 
 ## 验证
 

@@ -28,3 +28,8 @@
         contextWindowFallback: 128000
         enabled: true
         probeFile: ''
+    - id: mcode-prefix-freeze
+      name: dsh-plugin-mcode-prefix-freeze
+      config:
+        enabled: true
+        probeFile: ''

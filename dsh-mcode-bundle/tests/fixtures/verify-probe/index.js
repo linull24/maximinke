@@ -10,6 +10,7 @@
 import { appendFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import z from '@deepseek-ai/schemastery'
 
 export const name = '@mcode-fixture/verify-probe'
@@ -21,6 +22,8 @@ export const Config = z.object({
   hotLoadTurn: z.natural().default(0),
   hotLoadAtStep: z.natural().default(0),
   hotToolName: z.string().default('mcode_hot_tool'),
+  followupAfterTurn: z.natural().default(0),
+  followupText: z.string().default(''),
 })
 
 function appendLog(file, record) {
@@ -129,7 +132,10 @@ export function apply(ctx, config = {}) {
   const hotToolName = typeof config?.hotToolName === 'string' && config.hotToolName !== ''
     ? config.hotToolName
     : 'mcode_hot_tool'
+  const followupAfterTurn = Number.isSafeInteger(config?.followupAfterTurn) ? config.followupAfterTurn : 0
+  const followupText = typeof config?.followupText === 'string' ? config.followupText : ''
   let hotLoaded = false
+  let followupSent = false
 
   ctx.effect(function* () {
     yield ctx.tools.register(fixtureTool(
@@ -173,6 +179,11 @@ export function apply(ctx, config = {}) {
     yield ctx.on('agent/turn-stopping', async (payload) => {
       if (forkCheckTurn > 0 && payload.turn === forkCheckTurn) {
         await runForkCheck(ctx, payload.agent, payload.turn, logFile)
+      }
+      if (!followupSent && followupAfterTurn > 0 && payload.turn === followupAfterTurn && followupText !== '') {
+        followupSent = true
+        appendLog(logFile, { kind: 'followup', sessionId: String(payload.agent.session.id), turn: payload.turn, text: followupText })
+        payload.agent.followup(createUserMessage({ content: [{ type: 'text', text: followupText }], source: { kind: 'user' } }))
       }
       const session = payload.agent.session
       const events = session.snapshotEvents()
