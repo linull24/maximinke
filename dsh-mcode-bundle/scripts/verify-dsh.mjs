@@ -57,6 +57,7 @@ function setupProfile(homeDir) {
   linkPackage(profileDir, 'dsh-plugin-mcode-compactor', join(bundleRoot, 'packages', 'compactor'))
   linkPackage(profileDir, 'dsh-plugin-mcode-prefix-freeze', join(bundleRoot, 'packages', 'prefix-freeze'))
   linkPackage(profileDir, '@mcode-fixture/verify-llm', join(bundleRoot, 'tests', 'fixtures', 'verify-llm'))
+  linkPackage(profileDir, '@mcode-fixture/verify-probe', join(bundleRoot, 'tests', 'fixtures', 'verify-probe'))
   return profileDir
 }
 
@@ -67,14 +68,21 @@ function yamlScalar(value) {
   throw new TypeError('unsupported test patch scalar: ' + typeof value)
 }
 
-function patchYaml({ model = 'fixture-model', rows = [] } = {}) {
+function patchYaml({ model = 'fixture-model', rows = [], disableBasicCompaction = false } = {}) {
   const lines = [
     '- id: agent-default-model',
     '  config:',
     '    provider: mcode-fixture',
     '    model: ' + yamlScalar(model),
-    '- insert:',
   ]
+  if (disableBasicCompaction) {
+    lines.push(
+      '- id: compaction-basic',
+      '  config:',
+      '    auto: false',
+    )
+  }
+  lines.push('- insert:')
   for (const row of rows) {
     lines.push('    - id: ' + row.id)
     lines.push('      name: ' + yamlScalar(row.name))
@@ -165,6 +173,121 @@ async function main() {
     }
 
     if (process.env.MINKE_STEP0_ONLY === '1') return
+
+    // ---- Step 1: compactor trigger, projection record, fork/replay, uninstall replay ----
+    {
+      const seedLog = join(homeDir, 'step1-seed-llm.jsonl')
+      const continueLog = join(homeDir, 'step1-continue-llm.jsonl')
+      const eventLog = join(homeDir, 'step1-probe.jsonl')
+      const compactorProbe = join(homeDir, 'step1-compactor-probe.jsonl')
+      const compactorConfig = {
+        reserveTokens: 1,
+        safetyMargin: 1,
+        maxSummaryTokens: 0,
+        contextWindowFallback: 128000,
+        enabled: true,
+        probeFile: compactorProbe,
+      }
+      const modelConfig = { contextWindow: 160, defaultMaxTokens: 20, reportedInputTokens: 400 }
+
+      const seedPatch = patchYaml({
+        disableBasicCompaction: true,
+        rows: [
+          fixtureRow(seedLog, 'compaction-seed', modelConfig),
+          { id: 'verify-probe', name: '@mcode-fixture/verify-probe', config: { logFile: eventLog, forkCheckTurn: 2 } },
+          { id: 'mcode-compactor', name: 'dsh-plugin-mcode-compactor', config: compactorConfig },
+        ],
+      })
+      const seedRun = runHeadless(homeDir, 'step1-seed.yml', seedPatch, ['seed task'])
+      assert.equal(seedRun.status, 0, seedRun.stderr)
+      assert.match(seedRun.stdout, /seed answer/)
+      const seedMain = parseJsonLines(seedLog).find(entry => entry.purpose === null)
+      assert.ok(seedMain?.sessionId, 'seed request must identify its session')
+      const sessionId = seedMain.sessionId
+
+      const continuePatch = patchYaml({
+        disableBasicCompaction: true,
+        rows: [
+          fixtureRow(continueLog, 'compaction-continue', modelConfig),
+          { id: 'verify-probe', name: '@mcode-fixture/verify-probe', config: { logFile: eventLog, forkCheckTurn: 2 } },
+          { id: 'mcode-compactor', name: 'dsh-plugin-mcode-compactor', config: compactorConfig },
+        ],
+      })
+      const continueRun = runHeadless(homeDir, 'step1-continue.yml', continuePatch, ['--session-id', sessionId, 'continue task'])
+      assert.equal(continueRun.status, 0, continueRun.stderr)
+      assert.match(continueRun.stdout, /continued after compaction/)
+
+      const compacted = parseJsonLines(compactorProbe).filter(entry => entry.event === 'compacted')
+      assert.equal(compacted.length, 1, 'small reserveTokens must trigger exactly one compaction')
+      assert.equal(compacted[0].recordType, 'plugin:mcode/compaction-committed')
+      assert.equal(compacted[0].logicalEvent, 'mcode/compaction-committed')
+      assert.equal(compacted[0].projectionSummaryPresent, true)
+      assert.equal(compacted[0].projectionCutSeq, compacted[0].shadowedRange.end)
+      assert.ok(compacted[0].tokensBefore > 0)
+      const continueCalls = parseJsonLines(continueLog)
+      const compactionCall = continueCalls.find(entry => entry.purpose === 'compaction')
+      assert.ok(compactionCall, 'compactor must call ctx.llm.stream with purpose compaction')
+      const compactionControl = JSON.stringify(compactionCall.messages)
+      assert.match(compactionControl, /actually succeeded/)
+      assert.match(compactionControl, /tried and failed \(dead ends\)/)
+
+      const continueMain = continueCalls.find(entry => entry.purpose === null)
+      assert.ok(continueMain, 'continue run must issue a main model request')
+      assert.ok(continueMain.messages.some(message => message.source?.kind === 'mcode-compaction'),
+        'replacement checkpoint user message must enter the model request')
+      const continueRequestBytes = JSON.stringify(continueMain.messages)
+      assert.match(continueRequestBytes, /<mcode-compaction-summary>/)
+      assert.match(continueRequestBytes, /dead end/)
+      assert.doesNotMatch(continueRequestBytes, /deterministic history payload/,
+        'shadowed seed history must not enter the compacted model request')
+
+      const eventRows = parseJsonLines(eventLog)
+      const recordEvent = eventRows.find(entry => entry.kind === 'session-event' && entry.type === 'plugin:mcode/compaction-committed')
+      assert.ok(recordEvent, 'ignorable compaction record must be published on the session event feed')
+      assert.equal(recordEvent.ignorable, true)
+      const forkRow = eventRows.find(entry => entry.kind === 'fork' && entry.turn === 2)
+      assert.ok(forkRow, 'turn-stopping fork check must run')
+      assert.equal(forkRow.messagesEqual, true)
+      assert.equal(forkRow.headerEqual, true)
+      assert.equal(forkRow.toolHistoryEqual, true)
+      const run2Stop = eventRows.filter(entry => entry.kind === 'turn-stopping' && entry.turn === 2).at(-1)
+      assert.ok(run2Stop)
+      assert.ok(run2Stop.eventTypes.includes('compaction/summary'))
+      assert.ok(run2Stop.eventTypes.includes('plugin:mcode/compaction-committed'))
+      assert.ok(run2Stop.userTexts.includes('seed task'))
+      assert.ok(run2Stop.assistantTextLengths.some(length => length > 500))
+      record('Step 1 compactor', 'reserveTokens=1 triggered 1 compaction; record ignored=true; fork/replay equal')
+
+      const replayLog = join(homeDir, 'step1-replay-llm.jsonl')
+      const replayProbe = join(homeDir, 'step1-replay-probe.jsonl')
+      const offPatch = patchYaml({
+        disableBasicCompaction: true,
+        rows: [
+          fixtureRow(replayLog, 'compaction-continue', modelConfig),
+          { id: 'verify-probe', name: '@mcode-fixture/verify-probe', config: { logFile: replayProbe } },
+        ],
+      })
+      const replayRun = runHeadless(homeDir, 'step1-off.yml', offPatch, ['--session-id', sessionId, 'third task'])
+      assert.equal(replayRun.status, 0, replayRun.stderr)
+      assert.match(replayRun.stdout, /continued after compaction/)
+      const replayMain = parseJsonLines(replayLog).find(entry => entry.purpose === null)
+      assert.ok(replayMain, 'replay run must issue a main request')
+      assert.equal(
+        JSON.stringify(replayMain.messages.slice(0, continueMain.messages.length)),
+        JSON.stringify(continueMain.messages),
+        'cold replay without the plugin must rebuild the exact compacted request prefix',
+      )
+      assert.ok(replayMain.messages.some(message => message.source?.kind === 'mcode-compaction'))
+      const replayRows = parseJsonLines(replayProbe)
+      const replayStop = replayRows.filter(entry => entry.kind === 'turn-stopping' && entry.turn === 3).at(-1)
+      assert.ok(replayStop)
+      assert.ok(replayStop.eventTypes.includes('plugin:mcode/compaction-committed'))
+      assert.ok(replayStop.userTexts.includes('seed task'), 'raw original user history must remain in the log')
+      assert.ok(replayStop.assistantTextLengths.some(length => length > 500), 'raw original assistant history must remain in the log')
+      record('Step 1 uninstall/replay', 'without compactor entry the persisted session loads and rebuilds the same compacted request; raw history intact')
+    }
+
+    if (process.env.MINKE_STEP1_ONLY === '1') return
   } finally {
     if (!keep) rmSync(homeDir, { recursive: true, force: true })
     else console.log('kept DSH_HOME: ' + homeDir)

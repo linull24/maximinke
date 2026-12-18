@@ -9,6 +9,7 @@ dsh-mcode-bundle/
   cordis.patch.yml        # 可直接用于 --patch 的挂载示例
   packages/
     shell/                # dsh-plugin-mcode-shell（Step 0 空壳）
+    compactor/            # dsh-plugin-mcode-compactor（Step 1 压缩投影）
   tests/fixtures/         # 隔离 headless 验证夹具（非生产插件）
   scripts/                # 验证脚本
 ```

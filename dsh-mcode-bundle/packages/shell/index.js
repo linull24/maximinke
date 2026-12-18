@@ -8,15 +8,9 @@
  */
 
 import { appendFileSync } from 'node:fs'
-import z from '@deepseek-ai/schemastery'
 
 export const name = 'dsh-plugin-mcode-shell'
 export const inject = []
-
-export const Config = z.object({
-  /** Optional verification-only JSONL probe path; empty means no file I/O. */
-  probeFile: z.string().default(''),
-})
 
 function recordProbe(file, event) {
   if (!file) return

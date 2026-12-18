@@ -12,7 +12,7 @@
 | 步骤 | 代数位置 | 交付物 | 状态 |
 | --- | --- | --- | --- |
 | Step 0 | 挂接基础 | `dsh-mcode-bundle` 空壳 + `cordis.patch.yml` 挂载说明 | ✅ 已完成 |
-| Step 1 | 态射 B（与链 A 正交） | `dsh-plugin-mcode-compactor` | 未启动 |
+| Step 1 | 态射 B（与链 A 正交） | `dsh-plugin-mcode-compactor` | ✅ 已完成 |
 | Step 2 | 链 A 护栏 | `dsh-plugin-mcode-prefix-freeze` | 未启动 |
 | Step 3 | 链 A 核心 | `dsh-plugin-mcode-ptc-quickjs` | 未启动 |
 | Step 4 | 链 A 上游（按需） | `dsh-plugin-mcode-tool-search` | 未启动 |
@@ -41,9 +41,9 @@
 
 **验收点**
 
-- [ ] 故意调小 `reserveTokens` 可触发一次压缩，并生成 `mcode/compaction-committed` 事件。
-- [ ] 执行会话 `fork` 与 `replay`，重建出的模型请求与原请求完全一致。
-- [ ] 在 `cordis.patch.yml` 中注释掉该插件后重放，原始对话历史毫发无损。
+- [x] 故意调小 `reserveTokens` 可触发一次压缩，并生成 `mcode/compaction-committed` 逻辑事件（dsh 0.3 持久化载体为 ignorable 的 `plugin:mcode/compaction-committed` 记录，投影同时接受二者）。
+- [x] 执行会话 `fork` 与 `replay`，重建出的模型请求与原请求完全一致（真实 headless 夹具探针校验派生消息、请求头与工具历史一致）。
+- [x] 在 `cordis.patch.yml` 中注释掉该插件后重放，原始对话历史毫发无损（冷重放重建同一压缩请求前缀，原始历史事件仍在日志中）。
 
 ## Step 2：先建护栏 —— `dsh-plugin-mcode-prefix-freeze`
 

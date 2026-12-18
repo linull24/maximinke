@@ -8,8 +8,23 @@
 # packages inside the profile and reference them by path beside the patch.
 # To disable a mount, comment out its row or add `disabled: true`.
 
+# Optional: when using the MCode compactor, disable dsh's shipped automatic
+# compaction policy so the two strategies do not compete:
+# - id: compaction-basic
+#   config:
+#     auto: false
+
 - insert:
     - id: mcode-shell
       name: dsh-plugin-mcode-shell
       config:
+        probeFile: ''
+    - id: mcode-compactor
+      name: dsh-plugin-mcode-compactor
+      config:
+        reserveTokens: 16384
+        safetyMargin: 2048
+        maxSummaryTokens: 0
+        contextWindowFallback: 128000
+        enabled: true
         probeFile: ''
