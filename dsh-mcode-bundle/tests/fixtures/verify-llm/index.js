@@ -19,6 +19,7 @@ export const Config = z.object({
   contextWindow: z.natural().default(128000),
   defaultMaxTokens: z.natural().default(4096),
   reportedInputTokens: z.natural().default(0),
+  protectedPath: z.string().default(''),
 })
 
 const COMPACTION_SUMMARY = [
@@ -50,7 +51,7 @@ function appendLog(file, record) {
   }
 }
 
-function safeRequestRecord(options, scenario) {
+function safeRequestRecord(options, scenario, reply) {
   return {
     kind: 'request',
     time: Date.now(),
@@ -64,6 +65,10 @@ function safeRequestRecord(options, scenario) {
     tools: options.tools ?? [],
     toolHistory: options.toolHistory ?? null,
     maxTokens: options.maxTokens ?? null,
+    reply: reply.kind === 'tool'
+      ? { kind: 'tool', name: reply.name, argsChars: JSON.stringify(reply.args).length }
+      : { kind: 'text', text: reply.text.slice(0, 160), length: reply.text.length },
+    approxTokens: approxTokens({ messages: options.messages ?? [], tools: options.tools ?? [] }),
   }
 }
 
@@ -84,11 +89,39 @@ function approxTokens(value) {
   }
 }
 
+const FIVE_FILE_CODE = [
+  'const names = ["file1.txt", "file2.txt", "file3.txt", "file4.txt", "file5.txt"];',
+  'const results = await Promise.all(names.map((file_path) => tools.read({ file_path })));',
+  'return {',
+  '  files: names,',
+  '  perFile: results.map((r) => r.totalLines),',
+  '  totalLines: results.reduce((sum, r) => sum + r.totalLines, 0),',
+  '};',
+].join('\n')
+
+function protectedWriteCode(protectedPath) {
+  const target = protectedPath !== '' ? protectedPath : '__missing_protected_path__'
+  return [
+    'try {',
+    '  const r = await tools.write({',
+    '    file_path: ' + JSON.stringify(target) + ',',
+    '    content: "blocked by approval",',
+    '    sandbox_permissions: "danger-full-access",',
+    '    justification: "Write outside the workspace for verification."',
+    '  });',
+    '  return { ok: true, result: r };',
+    '} catch (error) {',
+    '  return { ok: false, message: String(error && error.message ? error.message : error) };',
+    '}',
+  ].join('\n')
+}
+
 class FixtureAdapter extends LlmAdapter {
   constructor(config) {
     super()
     this.config = config
     this.callCounter = 0
+    this.storeReadRequested = false
   }
 
   async resolveModel(provider, model) {
@@ -123,16 +156,25 @@ class FixtureAdapter extends LlmAdapter {
     yield { type: 'finish', reason: { kind: 'tool-calls' } }
   }
 
+  runCodeReply(code, description) {
+    return {
+      kind: 'tool',
+      name: 'run_code',
+      args: { code, description },
+    }
+  }
+
   chooseReply(options) {
     if (options.purpose === 'compaction') return { kind: 'text', text: COMPACTION_SUMMARY }
+    if (options.purpose !== undefined && options.purpose !== null) return { kind: 'text', text: 'auxiliary' }
     const scenario = this.config.scenario
+    const results = toolResultCount(options.messages)
     if (scenario === 'ping') return { kind: 'text', text: 'pong' }
     if (scenario === 'compaction-seed') {
       return { kind: 'text', text: 'seed answer: ' + 'deterministic history payload '.repeat(24) }
     }
     if (scenario === 'compaction-continue') return { kind: 'text', text: 'continued after compaction' }
     if (scenario === 'prefix') {
-      const results = toolResultCount(options.messages)
       if (results < 2) {
         return {
           kind: 'tool',
@@ -143,12 +185,58 @@ class FixtureAdapter extends LlmAdapter {
       return { kind: 'text', text: 'prefix-turn-finished' }
     }
     if (scenario === 'prefix-next') return { kind: 'text', text: 'prefix-next-turn-finished' }
+    if (scenario === 'ptc-five-files') {
+      if (results === 0) return this.runCodeReply(FIVE_FILE_CODE, 'Read five files and count lines')
+      return { kind: 'text', text: 'ptc-five-files-finished' }
+    }
+    if (scenario === 'native-five-files') {
+      if (results < 5) {
+        return {
+          kind: 'tool',
+          name: 'read',
+          args: { file_path: 'file' + String(results + 1) + '.txt' },
+        }
+      }
+      return { kind: 'text', text: 'native-five-files-finished' }
+    }
+    if (scenario === 'ptc-protected-write') {
+      if (results === 0) {
+        return this.runCodeReply(protectedWriteCode(this.config.protectedPath), 'Attempt a protected path write')
+      }
+      return { kind: 'text', text: 'ptc-protected-write-finished' }
+    }
+    if (scenario === 'ptc-store-write') {
+      if (results === 0) {
+        return this.runCodeReply('store("counter", 41, "counter seed"); return load("counter");', 'Store counter')
+      }
+      return { kind: 'text', text: 'ptc-store-write-finished' }
+    }
+    if (scenario === 'ptc-store-read') {
+      if (!this.storeReadRequested) {
+        this.storeReadRequested = true
+        return this.runCodeReply('const value = load("counter"); return { loaded: value, next: value + 1 };', 'Read counter')
+      }
+      return { kind: 'text', text: 'ptc-store-read-finished' }
+    }
+    if (scenario === 'ptc-toggle') {
+      if (results === 0) {
+        return this.runCodeReply('return 2;', 'Return two')
+      }
+      return { kind: 'text', text: 'ptc-toggle-finished' }
+    }
+    if (scenario === 'ptc-freeze-hot') {
+      if (results < 2) {
+        return this.runCodeReply('return ' + String(results + 1) + ';', 'Freeze step ' + String(results + 1))
+      }
+      return { kind: 'text', text: 'ptc-freeze-hot-finished' }
+    }
+    if (scenario === 'native-followup') return { kind: 'text', text: 'native-followup-finished' }
     return { kind: 'text', text: 'ok' }
   }
 
   async *stream(options) {
-    appendLog(this.config.logFile, safeRequestRecord(options, this.config.scenario))
     const reply = this.chooseReply(options)
+    appendLog(this.config.logFile, safeRequestRecord(options, this.config.scenario, reply))
     const replyText = reply.kind === 'text' ? reply.text : JSON.stringify(reply.args)
     const inputTokens = this.config.reportedInputTokens > 0
       ? this.config.reportedInputTokens
@@ -183,6 +271,7 @@ export function apply(ctx, config = {}) {
     reportedInputTokens: Number.isSafeInteger(config?.reportedInputTokens) && config.reportedInputTokens >= 0
       ? config.reportedInputTokens
       : 0,
+    protectedPath: typeof config?.protectedPath === 'string' ? config.protectedPath : '',
   }
   const adapter = new FixtureAdapter(resolved)
   ctx.effect(function* () {

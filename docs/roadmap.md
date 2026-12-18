@@ -14,7 +14,7 @@
 | Step 0 | 挂接基础 | `dsh-mcode-bundle` 空壳 + `cordis.patch.yml` 挂载说明 | ✅ 已完成 |
 | Step 1 | 态射 B（与链 A 正交） | `dsh-plugin-mcode-compactor` | ✅ 已完成 |
 | Step 2 | 链 A 护栏 | `dsh-plugin-mcode-prefix-freeze` | ✅ 已完成 |
-| Step 3 | 链 A 核心 | `dsh-plugin-mcode-ptc-quickjs` | 未启动 |
+| Step 3 | 链 A 核心 | `dsh-plugin-mcode-ptc-quickjs` | ✅ 已完成 |
 | Step 4 | 链 A 上游（按需） | `dsh-plugin-mcode-tool-search` | 未启动 |
 | Step 5 | 链 C（与链 A 正交） | `dsh-bundle-mcode-bunny` | 未启动 |
 
@@ -70,11 +70,13 @@
 - 沙箱内工具调用必须回流 `dsh` 完整工具管道（`tools/pre-execute` → `tool-fs` 守卫 → `ctx.approval` → `tools/execute` → `tools/result`）。
 - `store(key, val)` 写入的跨步变量在 `tools/post-execute` 阶段落盘为 `mcode/ptc-store` 会话事件，支持崩溃恢复与 `replay`。
 
+> dsh 0.3 实现说明：`run_code` 是保留工具名，插件通过公开可逆的 `ctx.tools.setHosts()` 安装仅暴露派生 `run_code` 的执行宿主视图，不改动原 `ctx.tools` 注册表；`plugin:mcode/ptc-store` ignorable 记录与 `mcode/ptc-store` 逻辑名均被重建逻辑接受。详见 [step-3-implementation.md](step-3-implementation.md)。
+
 **验收点**
 
-- [ ] “同时读 5 个文件并统计行数”的任务只需模型 1 次 `run_code` 调用即可完成，Token 消耗明显低于原生逐个调用。
-- [ ] 在 `run_code` 中尝试写受保护路径，能正常触发 `ctx.approval` 拦截而非静默穿透。
-- [ ] 卸载插件后 QuickJS Wasm 实例释放，模型立即恢复原生 JSON Schema 工具调用。
+- [x] “同时读 5 个文件并统计行数”的任务只需模型 1 次 `run_code` 调用即可完成，Token 消耗明显低于原生逐个调用。
+- [x] 在 `run_code` 中尝试写受保护路径，能正常触发 `ctx.approval` 拦截而非静默穿透。
+- [x] 卸载插件后 QuickJS Wasm 实例释放，模型立即恢复原生 JSON Schema 工具调用。
 
 ## Step 4：补齐链 A 上游 —— `dsh-plugin-mcode-tool-search`（按需）
 

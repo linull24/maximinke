@@ -1,0 +1,33 @@
+{
+  "name": "dsh-plugin-mcode-ptc-quickjs",
+  "version": "0.1.0",
+  "private": false,
+  "description": "QuickJS Wasm programmatic tool-calling for dsh: folds visible tool schemas into compact TypeScript signatures, runs run_code in an isolated sandbox, routes sandbox tool calls through dsh's full tool pipeline, and persists session store state as ignorable plugin records.",
+  "type": "module",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json",
+    "./src/*": "./src/*"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "src",
+    "README.md"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "quickjs-emscripten": "0.31.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-tools": "*",
+    "@deepseek-ai/dsh-llm": "*",
+    "@deepseek-ai/dsh-session-store": "*"
+  }
+}

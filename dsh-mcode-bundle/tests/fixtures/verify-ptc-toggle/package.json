@@ -1,0 +1,16 @@
+{
+  "name": "@mcode-fixture/verify-ptc-toggle",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Test-only fixture that mounts dsh-plugin-mcode-ptc-quickjs and unloading it immediately after the first run_code result, to observe native JSON Schema restoration in-process.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "license": "MIT",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*"
+  }
+}

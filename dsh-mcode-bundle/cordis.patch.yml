@@ -33,3 +33,14 @@
       config:
         enabled: true
         probeFile: ''
+    # Step 3: QuickJS Wasm PTC fold + run_code + store/replay.
+    # Requires the workspace dependency installed once:
+    #   cd dsh-mcode-bundle && npm install --omit=dev --legacy-peer-deps --ignore-scripts
+    - id: mcode-ptc-quickjs
+      name: dsh-plugin-mcode-ptc-quickjs
+      config:
+        enabled: true
+        probeFile: ''
+        timeoutMs: 5000
+        memoryLimitBytes: 33554432
+        maxToolCalls: 100

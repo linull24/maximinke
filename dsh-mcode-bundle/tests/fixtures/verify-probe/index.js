@@ -153,9 +153,42 @@ export function apply(ctx, config = {}) {
           ? event.surfaceOp
           : event.surfaceOp === undefined ? null : event.surfaceOp,
         sourceKind: event.data?.source?.kind ?? event.data?.message?.source?.kind ?? null,
+        approvalToolName: event.type === 'approval/asked' || event.type === 'approval/decided'
+          ? event.data?.toolName ?? null
+          : null,
+        approvalOutcome: event.type === 'approval/decided' ? event.data?.outcome ?? null : null,
         text: event.type === 'user/message' || event.type === 'assistant/message'
           ? messageText(event.data).slice(0, 240)
           : null,
+      })
+    })
+    yield ctx.on('tools/pre-execute', async (exec, next) => {
+      appendLog(logFile, {
+        kind: 'tools-pre-execute',
+        sessionId: exec?.agent?.session?.id === undefined ? null : String(exec.agent.session.id),
+        callId: String(exec?.callId ?? ''),
+        toolName: exec?.name ?? null,
+        hasToolStep: exec?.toolStep !== undefined,
+      })
+      return next()
+    })
+    yield ctx.on('tools/post-execute', async (exec, result, next) => {
+      appendLog(logFile, {
+        kind: 'tools-post-execute',
+        sessionId: exec?.agent?.session?.id === undefined ? null : String(exec.agent.session.id),
+        callId: String(exec?.callId ?? ''),
+        toolName: exec?.name ?? null,
+        isError: result?.isError === true,
+      })
+      return next()
+    })
+    yield ctx.on('tools/result', (exec, result) => {
+      appendLog(logFile, {
+        kind: 'tools-result',
+        sessionId: exec?.agent?.session?.id === undefined ? null : String(exec.agent.session.id),
+        callId: String(exec?.callId ?? ''),
+        toolName: exec?.name ?? null,
+        isError: result?.isError === true,
       })
     })
     yield ctx.on('agent/pre-step', async (payload, next) => {
