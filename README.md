@@ -1,0 +1,44 @@
+# maximinke
+
+**maximinke = max-min + minke**
+
+- **max-min** 是 **minimax** 的对偶（minimax ↔ max-min），指向 MCode（MiniMax Code）与 dsh 之间的互补映射：把 mcode 里已经验证过的能力，以外部插件的方式移植进 dsh。
+- **minke** 是须鲸（minke whale）。小而灵活，却能承载长程、深度的任务。
+
+## 目标
+
+在不修改 dsh 核心源码的前提下，以**外挂 Cordis 插件包**（`dsh-mcode-bundle`）的形式，把 mcode 的关键能力**分步骤**移植进 dsh，并且每一步都可独立运行、独立验证、可逆卸载、可重放。
+
+移植遵循三条设计铁律：
+
+1. **Cordis 可逆效应（Revertible Effects）**：插件对共享上下文的所有修改都通过 `ctx.effect()` 或 `ctx.on()` 注册，并返回 disposer；卸载时按 LIFO 逆序回滚。
+2. **协同效应偏序（Coeffect DAG）**：按 `inject` 声明的依赖关系确定插件拓扑，从底向上推进，避免不可交换的组件顺序错乱。
+3. **Model-visible means logged**：凡是发给模型的上下文，都必须能从 `session/event` 事件流确定性重建；日志可重放、投影纯函数化。
+
+## 分步骤移植概览
+
+| 步骤 | 目标 | 核心插件/包 | 状态 |
+| --- | --- | --- | --- |
+| Step 0 | 建立插件工作区与 `cordis.patch.yml` 空壳挂接 | `dsh-mcode-bundle` 空壳 | 未启动 |
+| Step 1 | 先落地与工具链正交的上下文压缩投影（态射 B） | `dsh-plugin-mcode-compactor` | 未启动 |
+| Step 2 | 在接入工具前先锁定 Turn 内前缀，护住 KV Cache | `dsh-plugin-mcode-prefix-freeze` | 未启动 |
+| Step 3 | 剥离核心红利：QuickJS Wasm 沙箱 + TS 签名折叠 + `run_code` | `dsh-plugin-mcode-ptc-quickjs` | 未启动 |
+| Step 4 | 补齐链 A 上游：大量 MCP 工具时的按需检索 | `dsh-plugin-mcode-tool-search` | 未启动 |
+| Step 5 | 接入正交链 C：Bunny 统筹内核的最小实现 | `dsh-bundle-mcode-bunny` | 未启动 |
+
+每条路线的代数位置、Seam 映射与每步验收点见：
+
+- [设计文档：docs/design.md](docs/design.md)
+- [分步骤路线：docs/roadmap.md](docs/roadmap.md)
+
+## 当前状态
+
+**项目初始化阶段（文档与许可证已就绪，尚未开始任何插件实现）。**
+
+- 已包含：项目说明、设计文档、分步骤路线图、`.gitignore`、开源许可证。
+- 未包含：任何插件实现代码、任何对 mcode 或 dsh 专有源码的复制。
+- **Step 0 尚未启动。**
+
+## 许可证
+
+本项目以 [MIT License](LICENSE) 开源。如后续需要更换许可证，可直接替换 `LICENSE` 文件并同步更新本说明。

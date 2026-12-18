@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build & bundling output
+dist/
+build/
+out/
+coverage/
+*.tsbuildinfo
+.cache/
+
+# Logs
+*.log
+logs/
+
+# Environment & secrets
+.env
+.env.*
+*.local
+*.pem
+*.key
+
+# Local runtime profiles / generated mounts
+profiles/
+*.patch.local.yml
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
