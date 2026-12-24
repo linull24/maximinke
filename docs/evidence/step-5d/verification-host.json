@@ -1,0 +1,67 @@
+{
+  "step": "5d",
+  "mode": "host-http-projection-no-browser",
+  "checkedAt": "2026-12-18T14:52:30.638Z",
+  "stockDsh": "0.3.0-rc.4",
+  "browserChecks": "not run in this mode (no Playwright/Chromium; visual Screenshots not taken)",
+  "checks": [
+    {
+      "name": "Web Host precondition: headless background session persisted",
+      "detail": "session session-43fb3169-7706-47d4-a8b2-04eab6fed816 completed one background monitor mcode-monitor-e2a15b9ca01d47a5 with one mcode-wake result before stock Web boot"
+    },
+    {
+      "name": "Stock Web boot graph includes native Jobs UI client",
+      "detail": "page HTML references @deepseek-ai/dsh-client-ui-jobs/client.js; background monitor job kind mcode-monitor is rendered by the stock Jobs UI without custom client code"
+    },
+    {
+      "name": "Web Host session wire projection exposes 5D mcode.async state",
+      "detail": "GET /plugins/verify-ptc-bg/state?sessionId returned mcode.async from Web Host sessionProjections baseline: monitor mcode-monitor-e2a15b9ca01d47a5 closedCount=1, wakeCount=1, wakeReasons.monitor=1, equal to pure log fold"
+    },
+    {
+      "name": "Web Host mounted Step 5D PTC + optional 5A with reversible effects",
+      "detail": "Web boot probes show async apply, PTC apply autoBackgroundAfterMs=600 wallTimeoutEnforced=false, background-monitor-seam-attached hasStartTask=true; no browser used"
+    }
+  ],
+  "evidence": {
+    "headlessSessionId": "session-43fb3169-7706-47d4-a8b2-04eab6fed816",
+    "monitorId": "mcode-monitor-e2a15b9ca01d47a5",
+    "projectionKeys": [
+      "sessionStats",
+      "turnOutline",
+      "userQuestions",
+      "sessionListMetadata",
+      "tokenUsage",
+      "title",
+      "agentPreset",
+      "goal",
+      "actionCards",
+      "contextPressure",
+      "workingDirectory",
+      "mcode.async",
+      "modelSelection",
+      "permissions",
+      "agentPresetSelectable",
+      "contextBreakdown",
+      "workingDirectoryHost",
+      "inbox",
+      "subagentCatalog",
+      "subagentTiming",
+      "subagent",
+      "agentTeam",
+      "todos",
+      "plan",
+      "conversationContinuation",
+      "imageLimits"
+    ],
+    "projectionSummary": {
+      "monitorClosedCount": 1,
+      "wakeCount": 1,
+      "wakeReasons": {
+        "monitor": 1
+      }
+    },
+    "webBootGraphJobsClient": true,
+    "webPtcAutoBackgroundAfterMs": 600,
+    "webSeamHasStartTask": true
+  }
+}

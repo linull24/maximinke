@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { apply } from '../index.js'
 
 test('shell effect writes apply/dispose probe and disposes once', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'mcode-shell-test-'))
+  const dir = mkdtempSync(join(tmpdir(), 'shell-test-'))
   const probeFile = join(dir, 'probe.jsonl')
   let effectGenerator
   const ctx = {

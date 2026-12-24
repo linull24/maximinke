@@ -20,8 +20,8 @@ test('routes await tools.name(args) through the host callback and propagates rej
   const calls = []
   const result = await runQuickJsProgram({
     code: 'const ok = await tools.echo({ text: "hi" }); ' +
-      'let failed = false; try { await tools.fail({}); } catch (error) { failed = /boom/.test(String(error.message || error)); } ' +
-      'return { ok: ok.text, failed };',
+      'let failed = false; let stackHasMessage = false; try { await tools.fail({}); } catch (error) { failed = /boom/.test(String(error.message || error)); stackHasMessage = /boom/.test(String(error.stack || "")); } ' +
+      'return { ok: ok.text, failed, stackHasMessage };',
     toolNames: ['echo', 'fail'],
     callTool: async ({ requestId, name, argsJson }) => {
       calls.push({ requestId, name, argsJson })
@@ -31,9 +31,63 @@ test('routes await tools.name(args) through the host callback and propagates rej
     maxComputeMs: 1000,
   })
   assert.equal(result.ok, true)
-  assert.deepEqual(JSON.parse(result.valueJson), { ok: 'hi!', failed: true })
+  assert.deepEqual(JSON.parse(result.valueJson), { ok: 'hi!', failed: true, stackHasMessage: true })
   assert.equal(result.toolCalls, 2)
   assert.equal(calls[0].name, 'echo')
+})
+
+test('missing and unavailable tool bindings throw actionable errors while Object.keys stays the allowed set', async () => {
+  const result = await runQuickJsProgram({
+    code: 'const keys = Object.keys(tools); ' +
+      'let skillError = ""; let unknownError = ""; ' +
+      'try { tools.skill({ name: "demo-skill" }); } catch (error) { skillError = String(error.message || error); } ' +
+      'try { tools.mcp__demo_doc({ id: "demo-1" }); } catch (error) { unknownError = String(error.message || error); } ' +
+      'const ok = await tools.echo({ n: 1 }); return { keys, skillError, unknownError, ok: ok.n };',
+    toolNames: ['echo'],
+    unavailableTools: {
+      skill: 'is a top-level control tool in this turn; call it directly as top-level "skill", not inside run_code.',
+    },
+    callTool: async ({ argsJson }) => JSON.stringify({ n: JSON.parse(argsJson).n }),
+    maxComputeMs: 1000,
+  })
+  assert.equal(result.ok, true)
+  const value = JSON.parse(result.valueJson)
+  assert.deepEqual(value.keys, ['echo'])
+  assert.match(value.skillError, /Tool "skill" is a top-level control tool in this turn; call it directly as top-level "skill", not inside run_code/)
+  assert.match(value.unknownError, /Tool "mcp__demo_doc" is not exposed in this run_code view/)
+  assert.equal(value.ok, 1)
+})
+
+test('supports await with setTimeout and clearTimeout inside the QuickJS guest', async () => {
+  const started = Date.now()
+  const result = await runQuickJsProgram({
+    ...noTools,
+    code: 'const events = []; ' +
+      'const cleared = setTimeout(() => events.push("cleared"), 5); clearTimeout(cleared); ' +
+      'await new Promise((resolve) => setTimeout(() => { events.push("timer"); resolve(); }, 20)); ' +
+      'return events;',
+    maxComputeMs: 1000,
+  })
+  assert.equal(result.ok, true)
+  assert.deepEqual(JSON.parse(result.valueJson), ['timer'])
+  assert.ok(Date.now() - started >= 15)
+})
+
+test('aborts a program waiting on setTimeout promptly and clears pending timers', async () => {
+  const pool = new QuickJsSandboxPool({ maxComputeMs: 5000 })
+  const pending = pool.run({
+    ...noTools,
+    code: 'await new Promise((resolve) => setTimeout(resolve, 5000)); return "late";',
+  })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(pool.activeCount, 1)
+  const stoppedAt = Date.now()
+  pool.dispose('timer dispose')
+  const result = await pending
+  assert.equal(result.ok, false)
+  assert.equal(result.error.code, 'aborted')
+  assert.ok(Date.now() - stoppedAt < 1000, 'pending timer must not keep the run alive')
+  assert.equal(pool.activeCount, 0)
 })
 
 test('store and load share JSON values within one run and enforce limits', async () => {

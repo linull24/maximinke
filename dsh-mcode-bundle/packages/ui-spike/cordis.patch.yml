@@ -1,0 +1,11 @@
+# Step 7 U0 spike mount example (optional, never part of the core Step 0-4 default patch).
+# Add this row to an isolated profile's cordis.patch.yml, or pass this file as
+# an extra --patch overlay. Comment the row out (or add disabled: true) to
+# uninstall; the host command, wire projection, loopback routes, and every
+# browser slot/command/menu/tab contribution withdraw with the plugin.
+- insert:
+    - id: ui-spike
+      name: dsh-plugin-ui-spike
+      config:
+        # Verification-only JSONL probe (apply/dispose); leave empty in real use.
+        probeFile: ''

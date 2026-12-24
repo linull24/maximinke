@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  MCODE_PTC_STORE_EVENT,
-  MCODE_PTC_STORE_RECORD,
+  PTC_STORE_EVENT,
+  PTC_STORE_RECORD,
   buildStoreRecordPayload,
   reconstructStoreState,
   storeStateFromEvent,
@@ -12,10 +12,10 @@ import {
 
 test('reconstructs complete entries and sequential writes from logical and plugin records', () => {
   const events = [
-    { type: MCODE_PTC_STORE_EVENT, seq: 1, data: { callId: 'c1', entries: { a: '1' } } },
-    { type: MCODE_PTC_STORE_RECORD, seq: 2, data: { callId: 'c2', entries: { a: '1', b: '{"x":2}' } } },
+    { type: PTC_STORE_EVENT, seq: 1, data: { callId: 'c1', entries: { a: '1' } } },
+    { type: PTC_STORE_RECORD, seq: 2, data: { callId: 'c2', entries: { a: '1', b: '{"x":2}' } } },
     { type: 'user/message', seq: 3, data: {} },
-    { type: MCODE_PTC_STORE_RECORD, seq: 4, data: { callId: 'c3', writes: [{ key: 'c', valueJson: '"v"' }] } },
+    { type: PTC_STORE_RECORD, seq: 4, data: { callId: 'c3', writes: [{ key: 'c', valueJson: '"v"' }] } },
   ]
   const state = reconstructStoreState(events)
   assert.deepEqual([...state.entries()], [['a', '1'], ['b', '{"x":2}'], ['c', '"v"']])
@@ -23,9 +23,9 @@ test('reconstructs complete entries and sequential writes from logical and plugi
 
 test('ignores unrelated and malformed store events', () => {
   assert.equal(storeStateFromEvent({ type: 'turn/start', data: {} }), undefined)
-  assert.equal(storeStateFromEvent({ type: MCODE_PTC_STORE_RECORD, data: { entries: { bad: 'not-json' } } }).entries.bad, undefined)
+  assert.equal(storeStateFromEvent({ type: PTC_STORE_RECORD, data: { entries: { bad: 'not-json' } } }).entries.bad, undefined)
   const state = reconstructStoreState([
-    { type: MCODE_PTC_STORE_RECORD, data: { entries: { a: '1', bad: 'nope' } } },
+    { type: PTC_STORE_RECORD, data: { entries: { a: '1', bad: 'nope' } } },
   ])
   assert.deepEqual([...state.keys()], ['a'])
 })

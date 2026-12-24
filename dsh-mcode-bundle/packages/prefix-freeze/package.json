@@ -1,8 +1,8 @@
 {
-  "name": "dsh-plugin-mcode-prefix-freeze",
+  "name": "dsh-plugin-prefix-freeze",
   "version": "0.1.0",
   "private": false,
-  "description": "Turn-scoped system-prompt and tool-set prefix freeze for dsh: snapshots on Turn start, hides mid-Turn tool hot-plugs until the next turnBoundary, and clears on dispose.",
+  "description": "Session/segment-scoped system-prompt and tool-set prefix freeze for dsh: freezes stable prefixes across Turns until compaction/branch/model boundaries, applies a reserved-safe tools.restrict mask, and clears on session dispose.",
   "type": "module",
   "main": "index.js",
   "types": "index.d.ts",

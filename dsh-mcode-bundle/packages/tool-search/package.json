@@ -1,0 +1,29 @@
+{
+  "name": "dsh-plugin-tool-search",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Step 4 upstream tool-view search for dsh: toolView Seam, upstream candidate/budget threshold with 27,500 defer budget, session-level prefix window, catalog injection, same-turn activation without changing the fixed run_code declaration, and ignorable activation records.",
+  "type": "module",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json",
+    "./src/*": "./src/*"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "src",
+    "README.md"
+  ],
+  "license": "MIT",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-session-store": "*",
+    "@deepseek-ai/dsh-tools": "*"
+  }
+}

@@ -1,14 +1,16 @@
 /**
- * Pure Session projection for MCode compaction state.
+ * Pure Session projection for upstream compaction state.
  *
- * Extended logical event: mcode/compaction-committed.
- * Durable carrier: plugin:mcode/compaction-committed (ignorable plugin record).
+ * Extended logical event: compactor/compaction-committed. Legacy aliases remain accepted.
+ * Durable carrier: plugin:compactor/compaction-committed (ignorable plugin record).
  */
 
-export const MCODE_COMPACTION_KEY = 'mcode.compaction'
-export const MCODE_COMPACTION_EVENT = 'mcode/compaction-committed'
-export const MCODE_COMPACTION_RECORD = 'plugin:mcode/compaction-committed'
-export const MCODE_COMPACTION_STATE_VERSION = 1
+export const COMPACTION_KEY = 'compaction'
+export const COMPACTION_EVENT = 'compactor/compaction-committed'
+export const COMPACTION_RECORD = 'plugin:compactor/compaction-committed'
+export const LEGACY_COMPACTION_EVENT = 'mcode/compaction-committed'
+export const LEGACY_COMPACTION_RECORD = 'plugin:mcode/compaction-committed'
+export const COMPACTION_STATE_VERSION = 1
 
 function isNonNegativeSafeInteger(value) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
@@ -17,10 +19,10 @@ function isNonNegativeSafeInteger(value) {
 function validateRange(value) {
   if (value === null) return null
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new TypeError('mcode.compaction.shadowedRange must be null or { start, end }')
+    throw new TypeError('compaction.shadowedRange must be null or { start, end }')
   }
   if (!isNonNegativeSafeInteger(value.start) || !isNonNegativeSafeInteger(value.end)) {
-    throw new TypeError('mcode.compaction.shadowedRange must hold non-negative integer seqs')
+    throw new TypeError('compaction.shadowedRange must hold non-negative integer seqs')
   }
   return { start: value.start, end: value.end }
 }
@@ -33,39 +35,39 @@ function validateRange(value) {
  */
 export function normalizeCompactionState(value) {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new TypeError('mcode.compaction state must be an object')
+    throw new TypeError('compaction state must be an object')
   }
   const state = value
   if (state.summary !== null && typeof state.summary !== 'string') {
-    throw new TypeError('mcode.compaction.summary must be null or a string')
+    throw new TypeError('compaction.summary must be null or a string')
   }
   if (!isNonNegativeSafeInteger(state.cutSeq)) {
-    throw new TypeError('mcode.compaction.cutSeq must be a non-negative safe integer')
+    throw new TypeError('compaction.cutSeq must be a non-negative safe integer')
   }
   if (!isNonNegativeSafeInteger(state.inheritedEventCount)) {
-    throw new TypeError('mcode.compaction.inheritedEventCount must be a non-negative safe integer')
+    throw new TypeError('compaction.inheritedEventCount must be a non-negative safe integer')
   }
   if (state.compactionId !== null && typeof state.compactionId !== 'string') {
-    throw new TypeError('mcode.compaction.compactionId must be null or a string')
+    throw new TypeError('compaction.compactionId must be null or a string')
   }
   if (state.summarySeq !== null && !isNonNegativeSafeInteger(state.summarySeq)) {
-    throw new TypeError('mcode.compaction.summarySeq must be null or a non-negative safe integer')
+    throw new TypeError('compaction.summarySeq must be null or a non-negative safe integer')
   }
   const shadowedRange = validateRange(state.shadowedRange)
   if (!Array.isArray(state.shadowedSeqs) || !state.shadowedSeqs.every(isNonNegativeSafeInteger)) {
-    throw new TypeError('mcode.compaction.shadowedSeqs must be an array of non-negative safe integers')
+    throw new TypeError('compaction.shadowedSeqs must be an array of non-negative safe integers')
   }
   if (state.tokensBefore !== null && !isNonNegativeSafeInteger(state.tokensBefore)) {
-    throw new TypeError('mcode.compaction.tokensBefore must be null or a non-negative safe integer')
+    throw new TypeError('compaction.tokensBefore must be null or a non-negative safe integer')
   }
   if (state.tokensAfter !== null && !isNonNegativeSafeInteger(state.tokensAfter)) {
-    throw new TypeError('mcode.compaction.tokensAfter must be null or a non-negative safe integer')
+    throw new TypeError('compaction.tokensAfter must be null or a non-negative safe integer')
   }
   if (state.provider !== null && typeof state.provider !== 'string') {
-    throw new TypeError('mcode.compaction.provider must be null or a string')
+    throw new TypeError('compaction.provider must be null or a string')
   }
   if (state.model !== null && typeof state.model !== 'string') {
-    throw new TypeError('mcode.compaction.model must be null or a string')
+    throw new TypeError('compaction.model must be null or a string')
   }
   return {
     summary: state.summary,
@@ -90,13 +92,13 @@ export const compactionStateSchema = {
 }
 
 /**
- * Create the host-only ProjectionDefinition registered as `mcode.compaction`.
+ * Create the host-only ProjectionDefinition registered as `compaction`.
  * @returns {object} ProjectionDefinition
  */
 export function createCompactionProjectionDefinition() {
   return {
-    key: MCODE_COMPACTION_KEY,
-    stateVersion: MCODE_COMPACTION_STATE_VERSION,
+    key: COMPACTION_KEY,
+    stateVersion: COMPACTION_STATE_VERSION,
     stateSchema: compactionStateSchema,
     init(_header, inheritedEventCount) {
       return {
@@ -114,7 +116,8 @@ export function createCompactionProjectionDefinition() {
       }
     },
     apply(state, event) {
-      if (event.type !== MCODE_COMPACTION_EVENT && event.type !== MCODE_COMPACTION_RECORD) {
+      if (event.type !== COMPACTION_EVENT && event.type !== COMPACTION_RECORD
+        && event.type !== LEGACY_COMPACTION_EVENT && event.type !== LEGACY_COMPACTION_RECORD) {
         return state
       }
       const payload = normalizeCompactionState(event.data)

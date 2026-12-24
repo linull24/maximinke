@@ -3,7 +3,7 @@ import type { SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 
 /** Complete post-change state carried by one compaction commit. */
-export interface McodeCompactionCommitted {
+export interface CompactionCommitted {
   summary: string
   cutSeq: SessionSeq
   inheritedEventCount: SessionLogOffset
@@ -19,19 +19,19 @@ export interface McodeCompactionCommitted {
 
 declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
-    /** Logical MCode compaction commit event (complete post-change state). */
-    'mcode/compaction-committed': McodeCompactionCommitted
+    /** Logical upstream compaction commit event (complete post-change state). */
+    'compactor/compaction-committed': CompactionCommitted
   }
   interface PluginRecordMap {
-    /** Durable ignorable carrier named plugin:mcode/compaction-committed in dsh. */
-    'plugin:mcode/compaction-committed': McodeCompactionCommitted
+    /** Durable ignorable carrier named plugin:compactor/compaction-committed in dsh. */
+    'plugin:compactor/compaction-committed': CompactionCommitted
   }
 }
 
-export declare const name: 'dsh-plugin-mcode-compactor'
+export declare const name: 'dsh-plugin-compactor'
 export declare const inject: readonly string[]
-export declare const MCODE_COMPACTION_KEY: 'mcode.compaction'
-export declare const MCODE_COMPACTION_EVENT: 'mcode/compaction-committed'
-export declare const MCODE_COMPACTION_RECORD: 'plugin:mcode/compaction-committed'
-export declare function createCompactionProjectionDefinition(): ProjectionDefinition<'mcode.compaction', McodeCompactionCommitted>
+export declare const COMPACTION_KEY: 'compaction'
+export declare const COMPACTION_EVENT: 'compactor/compaction-committed'
+export declare const COMPACTION_RECORD: 'plugin:compactor/compaction-committed'
+export declare function createCompactionProjectionDefinition(): ProjectionDefinition<'compaction', CompactionCommitted>
 export declare function apply(ctx: Context, config?: Record<string, unknown>): Promise<void>

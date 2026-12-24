@@ -1,5 +1,5 @@
 {
-  "name": "@mcode-fixture/verify-llm",
+  "name": "@dsh-fixture/verify-llm",
   "version": "0.0.1",
   "private": true,
   "description": "Deterministic in-process mock LLM adapter for verified maximinke dsh headless runs (test only).",

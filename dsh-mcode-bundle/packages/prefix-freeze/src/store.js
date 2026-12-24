@@ -1,5 +1,5 @@
 /**
- * Pure snapshot storage and presentation cloning helpers for mcode-prefix-freeze.
+ * Pure snapshot storage and presentation cloning helpers for prefix-freeze.
  */
 
 /**

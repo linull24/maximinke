@@ -1,8 +1,8 @@
 {
-  "name": "dsh-plugin-mcode-compactor",
+  "name": "dsh-plugin-compactor",
   "version": "0.1.0",
   "private": false,
-  "description": "MCode-style budgeted context compaction as a pure dsh Session projection plus replayable compaction transaction and checkpoint summarizer.",
+  "description": "Budgeted budgeted context compaction as a pure dsh Session projection plus replayable compaction transaction and checkpoint summarizer.",
   "type": "module",
   "main": "index.js",
   "types": "index.d.ts",
@@ -23,6 +23,7 @@
   "license": "MIT",
   "peerDependencies": {
     "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-compaction": "*",
     "@deepseek-ai/dsh-llm": "*",
     "@deepseek-ai/dsh-session-store": "*",
     "@deepseek-ai/schemastery": "*"

@@ -4,12 +4,12 @@
 
 ## 范围与模块
 
-新增插件包 `dsh-mcode-bundle/packages/ptc-quickjs`（包名 `dsh-plugin-mcode-ptc-quickjs`）：
+新增插件包 `dsh-mcode-bundle/packages/ptc-quickjs`（包名 `dsh-plugin-ptc-quickjs`）：
 
 - `src/signature.js`（纯逻辑）：`compileToolSignatures(tools, options)` 与 `jsonSchemaToTs(schema, options)`，把 JSON Schema 编译为紧凑 TypeScript 函数签名与返回类型（支持对象 required/optional、数组、enum/const、oneOf/anyOf/allOf、type 数组、local `$ref` 与循环安全 alias、boolean schema；畸形输入不抛错，降级为 `unknown` / `JsonValue`）。工具按名称字典序输出，保证同一工具集描述字节级稳定。返回类型超过 `maxReturnTypeChars`（插件默认 80）时回退 `Promise<JsonValue>`，保持折叠描述比原始 JSON Schema 更紧凑。
 - `src/sandbox.js`（纯逻辑）：基于 `quickjs-emscripten@0.31.0`（MIT）的 QuickJS Wasm 封装。每次运行创建独立 runtime/context，`setMemoryLimit` 限制堆，`setInterruptHandler` 以计算时钟实现超时，工具调用预算与 `store/load` 键值/大小限制在 guest 与宿主两侧校验；宿主异步工具回调通过 QuickJS deferred promise 与 `executePendingJobs()` 驱动；`console.*` / `inspect` 输出有字节上限。`QuickJsSandboxPool` 跟踪活动 run，统计 total/finished/active/disposed，`dispose()` 中止活动运行并阻止后续运行；每次运行结束无论成功、超时、OOM 或取消都在 finally 中释放 context/runtime，teardown 断言异常被捕获并可选上报诊断。
 - `src/store-state.js`（纯逻辑）：`reconstructStoreState(events)` 从会话事件流按序重建 key → JSON 文本 map；接受逻辑事件 `mcode/ptc-store` 与 ignorable 记录 `plugin:mcode/ptc-store`；记录携带完整 post-change `entries`（键值全量状态）与去重的 `writes` 元数据。提供 `buildStoreRecordPayload`、`validateStoreWrite`、`validateStoreKey`。
-- `index.js`：Cordis 插件。`inject = ['tools', 'mcodePrefixFreeze']`，在单个 `ctx.effect()` 中完成可逆宿主注册、Turn 视图快照、`store` post-execute 持久化与 dispatcher cleanup。
+- `index.js`：Cordis 插件。`inject = ['tools', 'prefixFreeze']`，在单个 `ctx.effect()` 中完成可逆宿主注册、Turn 视图快照、`store` post-execute 持久化与 dispatcher cleanup。
 - `index.d.ts`：声明 `SessionEventMap['mcode/ptc-store']` 与 `PluginRecordMap['plugin:mcode/ptc-store']`、插件导出与配置。
 - 依赖：`quickjs-emscripten@0.31.0`（MIT，内含 MIT 许可的 QuickJS Wasm 构建，版权归属见根目录 `NOTICE.md`）。工作区安装命令：
 
@@ -40,7 +40,7 @@ dsh 0.3 的请求工具来自 `PromptAssembly.tools`，由 `ToolStep.capture(ctx
 
 插件按 `turnBoundaryOf(session).openTurnStartSeq`（回退最后 `turn/start`）缓存每个会话的派生视图：同一 Turn 内 `getAll()` / `get('run_code')` 返回同一对象，因此请求 tools 与 system 消息在 Turn 内逐字节一致；`session/event` 观察到 `turn/start` 或 turnKey 变化时清除缓存并在下个 Turn 重新编译签名。Turn 中途热插拔的原生工具不会进入本 Turn 的 `run_code` 签名，下一 Turn 才进入。
 
-与 Step 2 的配合：`mcodePrefixFreeze` 仍然冻结 System Prompt 呈现与采样控制，并在其快照中记录模型可见工具（此时只有 `run_code`）。dsh 0.3 的保留名使 prefix-freeze 调用 `agent.ctx.tools.restrict({ allow: ['run_code'] })` 被拒绝（prefix-freeze 已捕获并记录 `restrictError`）；由于插件自身的 Turn 缓存已使模型可见工具视图冻结，热加载屏蔽语义并未丢失。真实验证同时覆盖了 prefix-freeze + PTC 的普通 Turn 与中途热加载 Turn。
+与 Step 2 的配合：`prefixFreeze` 仍然冻结 System Prompt 呈现与采样控制，并在其快照中记录模型可见工具（此时只有 `run_code`）。dsh 0.3 的保留名使 prefix-freeze 调用 `agent.ctx.tools.restrict({ allow: ['run_code'] })` 被拒绝（prefix-freeze 已捕获并记录 `restrictError`）；由于插件自身的 Turn 缓存已使模型可见工具视图冻结，热加载屏蔽语义并未丢失。真实验证同时覆盖了 prefix-freeze + PTC 的普通 Turn 与中途热加载 Turn。
 
 ### 3. 工具管道回流
 
@@ -102,4 +102,4 @@ dsh 0.3 的持久化冷读会拒绝未知必需事件，外部插件也不能通
 - **store 状态范围**：每次 `run_code` 都是新的 QuickJS runtime/context；跨步变量仅通过 `store/load` 持久值重建，内存 Wasm heap/函数不保留。store 无删除 API，记录携带完整 `entries` 全量 map（数据量随键数增长），值上限按字符数近似字节限制；若进程在 `tools/post-execute` 提交前崩溃，未提交的 store 写入与未提交的 tool result 一样丢失。
 - **超时边界**：`timeoutMs` 是 guest 计算预算（由 QuickJS interrupt handler 在同步执行与 job pump 中检查），host 工具/审批等待不计入该计算时钟；外层 dsh `tool-call-timeout-policy` 通过协作 `exec.signal` 取消可中止等待。QuickJS 0.31 强制中断后 teardown 偶发构造期断言，沙箱捕获并上报诊断，不丢弃已产生结果。
 - **输出与媒体**：外层 `run_code` 输出为文本（日志 + JSON 返回值），超长按 `maxOutputBytes` 截断；子工具结果中的图片/附件不会像 dsh 原生 PTC 那样附加到外层结果，仅返回 canonical JSON 值供程序处理。
-- **大规模工具集**：Step 3 折叠把全部可见工具的紧凑签名放入 `run_code` description；工具数量极大时仍会线性增长，留给 Step 4 `dsh-plugin-mcode-tool-search` 做按需检索与常量级视图。
+- **大规模工具集**：Step 3 折叠把全部可见工具的紧凑签名放入 `run_code` description；工具数量极大时仍会线性增长，留给 Step 4 `dsh-plugin-tool-search` 做按需检索与常量级视图。

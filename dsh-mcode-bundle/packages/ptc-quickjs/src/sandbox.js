@@ -8,8 +8,8 @@
  * handler, a tool-call budget, and key/value limits. Host async calls use
  * QuickJS deferred promises driven by `executePendingJobs()`.
  *
- * Adapted from the MCode QuickJS PTC runtime (MIT); see NOTICE.md.
- * @module dsh-plugin-mcode-ptc-quickjs/src/sandbox
+ * Adapted from the upstream QuickJS PTC runtime (MIT); see NOTICE.md.
+ * @module dsh-plugin-ptc-quickjs/src/sandbox
  */
 
 import { getQuickJS } from 'quickjs-emscripten'
@@ -82,6 +82,8 @@ function shortDisposeMessage(error) {
  * @param {object} input
  * @param {string} input.code - async function body.
  * @param {readonly string[]} input.toolNames - tool bindings exposed on `tools`.
+ * @param {Readonly<Record<string, string>>} [input.unavailableTools] - known tool names not
+ *   exposed in this view, mapped to a reason suffix used in a helpful access error.
  * @param {(request: { requestId: string, name: string, argsJson: string }) => Promise<string>} input.callTool
  * @param {(key: string) => string | undefined} [input.loadValue]
  * @param {(key: string, valueJson: string, desc?: string) => void} [input.storeValue]
@@ -103,6 +105,10 @@ export async function runQuickJsProgram(input, options = {}) {
   const startedAt = Date.now()
   const code = typeof input.code === 'string' ? input.code : ''
   const allowedNames = new Set((input.toolNames ?? []).filter((name) => typeof name === 'string'))
+  const unavailableTools = input.unavailableTools !== null && typeof input.unavailableTools === 'object'
+    ? Object.fromEntries(Object.entries(input.unavailableTools).filter(([name, reason]) => typeof name === 'string' && typeof reason === 'string'))
+    : {}
+  const timers = new Map()
   const logs = []
   const writeKeys = []
   let logsTruncated = false
@@ -362,6 +368,61 @@ export async function runQuickJsProgram(input, options = {}) {
   context.setProp(context.global, '__hostLoad', loadCallback)
   loadCallback.dispose()
 
+  const delayCallback = context.newFunction('__hostDelay', (idHandle, msHandle) => {
+    const deferred = context.newPromise()
+    try {
+      const id = context.typeof(idHandle) === 'string'
+        ? context.getString(idHandle)
+        : String(context.typeof(idHandle) === 'number' ? context.getNumber(idHandle) : '')
+      const rawMs = context.typeof(msHandle) === 'number' ? context.getNumber(msHandle) : 0
+      const ms = Math.max(0, Math.min(2147483647, Number.isFinite(rawMs) ? rawMs : 0))
+      if (stopped || input.signal?.aborted) {
+        aborted = aborted || Boolean(input.signal?.aborted)
+        throw new Error('QuickJS execution stopped')
+      }
+      const timeout = setTimeout(() => {
+        timers.delete(id)
+        if (stopped || !deferred.alive) {
+          if (deferred.alive) deferred.dispose()
+          return
+        }
+        try {
+          measure(() => deferred.resolve(context.undefined))
+        } catch {
+          // A disposal race can leave the deferred unusable; the outer stop path owns the result.
+        } finally {
+          if (deferred.alive) deferred.dispose()
+          queueMicrotask(pump)
+        }
+      }, ms)
+      timers.set(id, { timeout, deferred })
+    } catch (error) {
+      try {
+        const failure = context.newError(errorText(error))
+        deferred.reject(failure)
+        failure.dispose()
+      } finally {
+        if (deferred.alive) deferred.dispose()
+      }
+    }
+    return deferred.handle
+  })
+  context.setProp(context.global, '__hostDelay', delayCallback)
+  delayCallback.dispose()
+
+  const clearTimerCallback = context.newFunction('__hostClearTimer', (idHandle) => {
+    const id = context.typeof(idHandle) === 'string'
+      ? context.getString(idHandle)
+      : String(context.typeof(idHandle) === 'number' ? context.getNumber(idHandle) : '')
+    const timer = timers.get(id)
+    if (timer === undefined) return
+    timers.delete(id)
+    clearTimeout(timer.timeout)
+    if (timer.deferred.alive) timer.deferred.dispose()
+  })
+  context.setProp(context.global, '__hostClearTimer', clearTimerCallback)
+  clearTimerCallback.dispose()
+
   const setupScript = `
 (() => {
   const __decode = (text) => JSON.parse(text);
@@ -371,6 +432,11 @@ export async function runQuickJsProgram(input, options = {}) {
   const __callSink = globalThis.__hostCall;
   const __storeSink = globalThis.__hostStore;
   const __loadSink = globalThis.__hostLoad;
+  const __delaySink = globalThis.__hostDelay;
+  const __clearTimerSink = globalThis.__hostClearTimer;
+  const __unavailableReasons = ${JSON.stringify(unavailableTools)};
+  const __pendingTimers = new Map();
+  let __timerSeq = 0;
   const __format = (value) => {
     if (typeof value === 'string') return value;
     if (value instanceof Error) return value.name + ': ' + value.message;
@@ -393,13 +459,58 @@ export async function runQuickJsProgram(input, options = {}) {
     return text;
   };
   const __tools = Object.create(null);
+  const __addMessageToStack = (error) => {
+    try {
+      if (error && typeof error === 'object' && typeof error.message === 'string' && error.message !== '') {
+        const name = typeof error.name === 'string' && error.name !== '' ? error.name : 'Error';
+        const prefix = name + ': ' + error.message;
+        if (typeof error.stack === 'string' && !error.stack.includes(error.message)) {
+          error.stack = prefix + '\\n' + error.stack;
+        } else if (typeof error.stack !== 'string') {
+          error.stack = prefix;
+        }
+      }
+    } catch {}
+    return error;
+  };
   for (const __name of ${JSON.stringify([...allowedNames])}) {
     Object.defineProperty(__tools, __name, {
       enumerable: true,
-      value: (args) => __callSink(__name, __encodeArgs(args)),
+      value: (args) => __callSink(__name, __encodeArgs(args)).then(undefined, (error) => {
+        throw __addMessageToStack(error);
+      }),
     });
   }
-  globalThis.tools = __tools;
+  globalThis.tools = new Proxy(__tools, {
+    get(target, prop, receiver) {
+      if (typeof prop === 'symbol') return target[prop];
+      if (Object.prototype.hasOwnProperty.call(target, prop)) return target[prop];
+      if (prop === 'then' || prop === 'toJSON' || prop === 'toString' || prop === 'valueOf') return undefined;
+      const known = __unavailableReasons[prop];
+      const reason = known || 'is not exposed in this run_code view. Only tools listed in the run_code description are callable; use top-level search_tools to activate deferred tools for the next model step.';
+      throw new Error('Tool "' + prop + '" ' + reason);
+    },
+  });
+  globalThis.setTimeout = (fn, ms, ...args) => {
+    if (typeof fn !== 'function') throw new TypeError('setTimeout requires a function callback');
+    const raw = Number(ms);
+    const delay = Number.isFinite(raw) ? Math.max(0, raw) : 0;
+    const id = ++__timerSeq;
+    __pendingTimers.set(id, { fn, args });
+    __delaySink(String(id), delay).then(() => {
+      const pendingTimer = __pendingTimers.get(id);
+      if (pendingTimer === undefined) return;
+      __pendingTimers.delete(id);
+      pendingTimer.fn(...pendingTimer.args);
+    });
+    return id;
+  };
+  globalThis.clearTimeout = (id) => {
+    const key = Number(id);
+    if (!Number.isFinite(key)) return;
+    __pendingTimers.delete(key);
+    __clearTimerSink(String(key));
+  };
   globalThis.store = (key, value, desc) => {
     if (typeof key !== 'string' || key.length === 0 || key.length > ${limits.maxStoreKeyLength}) {
       throw new TypeError('store key must be a non-empty string of at most ${limits.maxStoreKeyLength} characters');
@@ -515,6 +626,11 @@ export async function runQuickJsProgram(input, options = {}) {
   } finally {
     if (input.signal !== undefined) input.signal.removeEventListener('abort', onAbort)
     stopped = true
+    for (const timer of timers.values()) {
+      clearTimeout(timer.timeout)
+      if (timer.deferred?.alive) timer.deferred.dispose()
+    }
+    timers.clear()
     for (const deferred of pending.values()) {
       if (deferred.alive) deferred.dispose()
     }

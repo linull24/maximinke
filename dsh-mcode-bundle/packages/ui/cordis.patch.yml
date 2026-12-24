@@ -1,0 +1,101 @@
+# maximinke dsh Web UI 可选挂载示例。
+# 本包是可选增强层：默认仓库的 dsh-mcode-bundle/cordis.patch.yml 保持本行注释，
+# 核心链与 Bunny 核心不依赖它即可运行。使用时请挂载在 Bunny 核心包之后，以便
+# ui 投影消费会话日志中的账本记录。
+#
+# 下方 "bunny" 预设行提供每个工作区内置 Bunny 会话使用的可选中预设身份，
+# 它依赖私有仓库中 dsh-bundle-bunny 行提供的账本与协调器服务；公开仓库不发布该包，
+# 仅挂载公开包时可只启用下方 "ui" 行，内置 Bunny 相关能力按可选降级处理。
+# 在该宿主行启用时，不要在本预设内重复挂载第二个 dsh-bundle-bunny。
+#
+# dsh Web 把 agent 侧工具移到 preset 后，preset 必须自行挂载官方 native 工具；
+# 这里按官方 ptc/standard 预设补齐 bash、fs、搜索、jobs、skill、goal 等工具，
+# 但不挂载 @deepseek-ai/dsh-tool-registry-ptc：maximinke ptc-quickjs 通过
+# ctx.tools.setHosts 提供唯一的 PTC 宿主视图。所有 native 调用仍走 dsh 官方
+# tools/pre-execute、权限与沙箱管线。
+#
+# 与 compactor 同时挂载时，必须关闭 dsh 自带的自动压缩，避免两套策略竞争
+# （compactor 负责 upstream 的触发预算、20k 保留尾部、溢出恢复与近期用户查询摘要）。
+- id: compaction-basic
+  config:
+    auto: false
+# bash 默认前台超时沿用 300000ms 阈值；配合 dsh jobs 在超时后自动转后台任务，
+# 由事件驱动的 job_output / wait / monitor（默认 TTL 1800000ms）跟进。
+- id: bash-sandbox
+  config:
+    timeoutMs: 300000
+- insert:
+    - id: preset-bunny
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: bunny
+        name: Bunny Coordinator
+        description: 项目内置 Bunny 助理预设（Bunny 账本与协调器由默认 bunny 行挂载）。
+        order: 3
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: 你是本工作区的内置 Bunny 助理，负责整理事项、派发与跟进任务、汇总交付物；请使用 Bunny 工具处理项目工作。
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+          - id: tool-plugin-manager
+            name: '@deepseek-ai/dsh-plugin-manager/tools'
+            disabled: !!js "!ctx.get('profileContext')"
+          - id: tool-plugin-market
+            name: '@deepseek-ai/dsh-plugin-market/tools'
+            disabled: true
+    - id: ui
+      name: dsh-plugin-ui
+      config:
+        enabled: true
+        probeFile: ''
+        projectStateFile: ''
+        libraryDefaultLimit: 50
+        libraryMaxLimit: 200

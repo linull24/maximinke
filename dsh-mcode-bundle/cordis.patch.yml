@@ -8,39 +8,169 @@
 # packages inside the profile and reference them by path beside the patch.
 # To disable a mount, comment out its row or add `disabled: true`.
 
-# Optional: when using the MCode compactor, disable dsh's shipped automatic
-# compaction policy so the two strategies do not compete:
-# - id: compaction-basic
-#   config:
-#     auto: false
+# Required when dsh-plugin-compactor is mounted: disable dsh's shipped
+# automatic compaction so the two strategies do not compete. compactor
+# owns the upstream trigger budget (outputFloor/95%/90% special line), the ~20k
+# retained tail, provider-overflow recovery and recent-user-query checkpoints.
+- id: compaction-basic
+  config:
+    auto: false
+
+# bash default foreground timeout: 300000ms. With dsh jobs mounted (tool-jobs in
+# the agent preset), a foreground command still running at this deadline is
+# promoted to a background job; follow it via job_output / wait /
+# monitor (monitor TTL default 1800000ms), event-driven with no polling.
+- id: bash-sandbox
+  config:
+    timeoutMs: 300000
 
 - insert:
-    - id: mcode-shell
-      name: dsh-plugin-mcode-shell
+    - id: shell
+      name: dsh-plugin-shell
       config:
         probeFile: ''
-    - id: mcode-compactor
-      name: dsh-plugin-mcode-compactor
+    # Polling-loop guard: rejects the third consecutive identical tool call on
+    # the official tools/pre-execute seam (default maxRepeats=2 means the first
+    # two pass, the third and later are denied without execution). Per
+    # agent/session in-memory state; different calls reset the count.
+    - id: repeat-guard
+      name: dsh-plugin-repeat-guard
+      config:
+        enabled: true
+        maxRepeats: 2
+        scope: session
+        probeFile: ''
+    - id: compactor
+      name: dsh-plugin-compactor
       config:
         reserveTokens: 16384
         safetyMargin: 2048
+        keepRecentTokens: 20000
+        minMessagesToCompact: 4
+        maxOverflowRetries: 1
         maxSummaryTokens: 0
-        contextWindowFallback: 128000
+        contextWindowFallback: 1000000
         enabled: true
         probeFile: ''
-    - id: mcode-prefix-freeze
-      name: dsh-plugin-mcode-prefix-freeze
+    - id: prefix-freeze
+      name: dsh-plugin-prefix-freeze
       config:
         enabled: true
         probeFile: ''
+    # Step 4: deferred tool search + toolView Seam provider, aligned with
+    # upstream disclosure. Candidates are plugin/on-demand tools only (native and
+    # top-level control tools are never deferred). The pool defers when candidate
+    # count exceeds 64 OR candidate definition tokens exceed min(27,500 fixed
+    # defer budget, thresholdPct * context window). A session-level prefix window
+    # freezes declarations and injects <deferred-tool-catalog> into the system
+    # prompt until compaction/branch boundaries. Search hits activate in the same
+    # Turn for the next run_code step without changing run_code's fixed
+    # declaration. Can be omitted entirely to keep the Step 3 view.
+    - id: tool-search
+      name: dsh-plugin-tool-search
+      config:
+        enabled: true
+        probeFile: ''
+        minTools: 64
+        maxInlineTools: 64
+        minDeferCount: 1
+        schemaWindowRatio: 0.15
+        thresholdPct: 0.15
+        deferBudgetTokens: 27500
+        catalog: true
+        catalogBudgetTokens: 2000
+        contextWindowFallback: 1000000
+        topKDefault: 5
+        topKMax: 20
     # Step 3: QuickJS Wasm PTC fold + run_code + store/replay.
     # Requires the workspace dependency installed once:
     #   cd dsh-mcode-bundle && npm install --omit=dev --legacy-peer-deps --ignore-scripts
-    - id: mcode-ptc-quickjs
-      name: dsh-plugin-mcode-ptc-quickjs
+    # Step 5D: auto-background for long run_code calls. If a run_code program
+    # has not returned after autoBackgroundAfterMs (default 300000 = 5 minutes;
+    # 0 disables and keeps the original inline blocking path), the tool returns
+    # a background handle immediately and continues in a background monitor (via
+    # optional Step 5A monitorRuntime.startTask) or, when 5A is not mounted, in a
+    # native ctx.jobs fallback (ptc-background; explicit degradation hint
+    # in the handle). Completion/failure/timeout/cancellation is delivered once
+    # to the originating session; check later with wait/job_output and
+    # cancel with monitor_cancel/job_kill. Core PTC still runs without 5A.
+    - id: ptc-quickjs
+      name: dsh-plugin-ptc-quickjs
       config:
         enabled: true
         probeFile: ''
         timeoutMs: 5000
         memoryLimitBytes: 33554432
         maxToolCalls: 100
+        autoBackgroundAfterMs: 300000
+        autoBackgroundMonitorTtlMs: 0
+
+# ---------------------------------------------------------------------------
+# Step 5A (optional): dsh-plugin-async is NOT mounted by default.
+# The core chain above (Step 0-4) must stay usable without it. To opt in,
+# append the following row to the patch (or paste it into the profile patch):
+#
+#     - id: async
+#       name: dsh-plugin-async
+#       config:
+#         enabled: true
+#         probeFile: ''
+#         waitMinTimeoutMs: 1000
+#         waitMaxTimeoutMs: 3600000
+#         waitDefaultTimeoutMs: 300000
+#         monitorDefaultTtlMs: 1800000
+#         monitorMaxTtlMs: 1800000
+#         monitorEventMaxBytes: 2048
+#         wakeMaxConsecutiveWakes: 5
+#         wakeDedupeWindowMs: 30000
+#         wakeBackoffMs: 0
+#         silentTurns: true
+#
+# Reverting is commenting out the row or setting enabled: false; disposing the
+# plugin clears listeners, timers, wait edges, monitor jobs and services.
+
+# Optional Step 7 U0 external client seam spike (NOT part of the default core
+# Step 0-4 composition; keep commented unless verifying the optional Web spike):
+# - id: ui-spike
+#   name: dsh-plugin-ui-spike
+#   config:
+#     probeFile: ''
+
+# Optional Step 6-like goal review layer (dsh-plugin-goal-review). NOT
+# mounted by default; mounting it makes goal completion an independent review
+# after each completed turn once the session is truly cold. It works with the
+# native goal service/driver (no core changes, no PTC tool view changes), and
+# it denies model-initiated update_goal complete/blocked while a goal is active.
+# If replacing the local dsh-goal-review bundle, disable that bundle entry in
+# the target profile at the same time (profile change requires user approval;
+# this repository does not modify any user profile).
+#
+#     - id: goal-review
+#       name: dsh-plugin-goal-review
+#       config:
+#         enabled: true
+#         probeFile: ''
+#         reviewProvider: magpie
+#         reviewModel: deepseek/deepseek-flash
+#         reviewReasoningEffort: low
+#         reviewMaxAttempts: 3
+#         checkinDefaultMs: 1800000
+#         maxIdleCheckins: 3
+#         continuationBlockCap: 8
+
+# Optional maximinke dsh Web UI (dsh-plugin-ui). NOT enabled by the default
+# Step 0-4/5A core composition; mount it for the
+# full Web experience. Once mounted, every registered Workspace gets a built-in
+# project Bunny session automatically, kept visible and pinned at the top of its
+# Workspace session list. The plugin also provides the centralized
+# "需要你决定" consent panel and minimal consent registration tool.
+#
+#     - id: ui
+#       name: dsh-plugin-ui
+#       config:
+#         enabled: true
+#         probeFile: ''
+#         projectStateFile: ''
+#         libraryDefaultLimit: 50
+#         libraryMaxLimit: 200
+

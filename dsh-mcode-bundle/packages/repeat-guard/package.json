@@ -1,0 +1,31 @@
+{
+  "name": "dsh-plugin-repeat-guard",
+  "version": "0.1.0",
+  "private": false,
+  "description": "System rejection for consecutive duplicate tool calls (polling loops) on dsh's tools/pre-execute seam: first two identical calls pass, the third is denied without execution, different calls reset the count, and state is per agent/session in memory.",
+  "type": "module",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json",
+    "./src/*": "./src/*"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "license": "MIT",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-tools": "*"
+  }
+}

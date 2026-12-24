@@ -50,16 +50,19 @@ const WRITE_TOOL = {
   },
 }
 
-test('compiles top-level argument object into multiline compact signature', () => {
+test('compiles top-level argument object into multiline strict signature with full nested output type', () => {
   const text = compileToolSignatures([READ_TOOL])
+  assert.match(text, /^type JsonValue = null \| boolean \| number \| string/m)
+  assert.match(text, /^type SchemaDiagnostic<Reason extends string, Raw extends string>/m)
   assert.match(text, /^declare const tools: \{$/m)
   assert.match(text, /  \/\/ Read a UTF-8 text file\./)
   assert.match(text, /  \/\/ Returns line-numbered content\./)
   assert.match(text, /  "read": \(args: \{/)
   assert.match(text, /    file_path: string; \/\/ Path to read/)
   assert.match(text, /    offset\?: number; \/\/ 1-based first line/)
-  assert.match(text, /  \}\) => Promise<\{ path: string; lines: Array<\{ number: number; text: string; \}>; totalLines: number; \}>;/)
+  assert.match(text, /  \}\) => Promise<\{ path: string; lines: \{ number: number; text: string; \}\[\]; totalLines: number; \}>;/)
   assert.doesNotMatch(text, /"properties"|"additionalProperties"/)
+  assert.doesNotMatch(text, /unknown/)
 })
 
 test('renders enum, const, union, array, open objects and boolean schemas', () => {
@@ -89,7 +92,7 @@ test('renders enum, const, union, array, open objects and boolean schemas', () =
   assert.match(ts, /\[key: string\]: JsonValue;/)
 })
 
-test('resolves local refs with cycle-safe aliases and degrades malformed nodes', () => {
+test('renders constraints, nested descriptions and local refs as explicit types and diagnostics', () => {
   const tool = {
     name: 'tree',
     parameters: {
@@ -98,13 +101,16 @@ test('resolves local refs with cycle-safe aliases and degrades malformed nodes',
       properties: {
         root: { $ref: '#/$defs/node' },
         plain: { $ref: '#/$defs/missing' },
+        count: { type: 'integer', minimum: 1, maximum: 10 },
+        label: { type: 'string', minLength: 2, pattern: '^[a-z]+$', description: 'Lowercase label' },
+        closedTuple: { type: 'array', items: [{ type: 'string' }, { type: 'integer' }] },
       },
       $defs: {
         node: {
           type: 'object',
           additionalProperties: false,
           properties: {
-            value: { type: 'number' },
+            value: { type: 'number', description: 'Node value' },
             next: { $ref: '#/$defs/node' },
           },
         },
@@ -112,12 +118,34 @@ test('resolves local refs with cycle-safe aliases and degrades malformed nodes',
     },
   }
   const text = compileToolSignatures([tool])
-  assert.match(text, /type T_tree_node = \{ value\?: number; next\?: T_tree_node; \};/)
+  assert.match(text, /^type T_tree_node = \{ \/\* Node value \*\/ value\?: number; next\?: T_tree_node; \};/m)
   assert.match(text, /root\?: T_tree_node;/)
-  assert.match(text, /plain\?: unknown;/)
-  assert.equal(jsonSchemaToTs({ type: 'not-a-type' }), 'unknown')
-  assert.equal(jsonSchemaToTs(null), 'unknown')
-  assert.equal(jsonSchemaToTs('string'), 'unknown')
+  assert.ok(text.includes('plain?: SchemaDiagnostic<'))
+  assert.ok(text.includes('unresolved local $ref'))
+  assert.ok(text.includes('#/$defs/missing'))
+  assert.match(text, /count\?: number; \/\/ minimum 1; maximum 10/)
+  assert.match(text, /label\?: string; \/\/ Lowercase label; minLength 2; pattern "\^\[a-z\]\+\$"/)
+  assert.match(text, /closedTuple\?: \[string, number\];/)
+  assert.doesNotMatch(text, /\bunknown\b/)
+})
+
+test('malformed nodes produce explicit SchemaDiagnostic with the raw schema instead of unknown', () => {
+  const badType = jsonSchemaToTs({ type: 'not-a-type' })
+  assert.ok(badType.startsWith('SchemaDiagnostic<'))
+  assert.ok(badType.includes('unsupported JSON Schema type'))
+  assert.ok(badType.includes('not-a-type'))
+  const nullSchema = jsonSchemaToTs(null)
+  assert.ok(nullSchema.startsWith('SchemaDiagnostic<'))
+  assert.ok(nullSchema.includes('schema node is not an object'))
+  assert.ok(nullSchema.includes('null'))
+  const stringSchema = jsonSchemaToTs('string')
+  assert.ok(stringSchema.startsWith('SchemaDiagnostic<'))
+  assert.ok(stringSchema.includes('schema node is not an object'))
+  assert.ok(stringSchema.includes('string'))
+  const deep = jsonSchemaToTs({ type: 'object', properties: { a: { type: 'object', properties: { b: { type: 'string' } } } } }, { maxDepth: 0 })
+  assert.ok(deep.includes('SchemaDiagnostic<'))
+  assert.ok(deep.includes('schema depth exceeds maxDepth 0'))
+  assert.doesNotMatch(deep, /\bunknown\b/)
 })
 
 test('sorts tools lexicographically and produces byte-identical deterministic output', () => {
@@ -127,7 +155,7 @@ test('sorts tools lexicographically and produces byte-identical deterministic ou
   const second = compileToolSignatures([a, z])
   assert.equal(first, second)
   assert.ok(first.indexOf('"a_tool"') < first.indexOf('"z_tool"'))
-  assert.equal(compileToolSignatures([]), 'declare const tools: {\n};')
+  assert.match(compileToolSignatures([]), /declare const tools: \{\n\};$/)
 })
 
 test('compact signature is smaller than raw JSON Schema for realistic tools', () => {
@@ -138,8 +166,10 @@ test('compact signature is smaller than raw JSON Schema for realistic tools', ()
   assert.match(text, /sandbox_permissions\?: "workspace-write" \| "danger-full-access";/)
 })
 
-test('falls back to JsonValue when an output type exceeds the compactness cap', () => {
+test('over-budget output types become named result aliases with the complete type', () => {
   const huge = { name: 'huge', parameters: { type: 'object', additionalProperties: false, properties: {} }, output: { type: 'object', additionalProperties: false, properties: { value: { type: 'string' } } } }
   const capped = compileToolSignatures([huge], { maxReturnTypeChars: 10 })
-  assert.match(capped, /\) => Promise<JsonValue>;/)
+  assert.match(capped, /^type R_huge_Result = \{ value\?: string; \};$/m)
+  assert.match(capped, /\) => Promise<R_huge_Result>;/)
+  assert.doesNotMatch(capped, /Promise<JsonValue>/)
 })

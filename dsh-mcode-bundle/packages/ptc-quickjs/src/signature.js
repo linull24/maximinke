@@ -4,19 +4,23 @@
  * Pure, framework-free projection used to fold the model-visible tool view:
  * every visible tool's parameter schema becomes a compact TypeScript call
  * signature, and its canonical output schema becomes the promise result type.
- * The compiler supports the unified schema constructs used by dsh tools:
- * object properties with per-property requiredness, arrays, enums, const,
- * oneOf/anyOf/allOf, type arrays, local $refs with cycle-safe aliases, and
- * JSON Schema boolean schemas. It never throws on malformed input: invalid
- * nodes degrade to `unknown`, and unsupported/unbounded values degrade to
- * `JsonValue`.
  *
- * Adapted from the MCode PTC TypeScript signature renderer (MIT); see the
+ * Strictness policy: schemas are rendered with full information. Object members
+ * keep their requiredness, nested structure, descriptions, and constraints;
+ * enums/consts render literal unions; local refs render named aliases. A schema
+ * node that cannot be resolved (unresolved $ref, unsupported type, non-object
+ * schema, excessive depth) renders an explicit SchemaDiagnostic carrying the
+ * reason and the raw schema JSON text — it never collapses to `unknown`.
+ * Output types are also never degraded to `JsonValue`: when an output type is
+ * longer than maxReturnTypeChars it is emitted as a named result alias with the
+ * complete type, keeping signatures compact without losing information.
+ *
+ * Adapted from the upstream PTC TypeScript signature renderer (MIT); see the
  * repository's NOTICE.md for attribution.
- * @module dsh-plugin-mcode-ptc-quickjs/src/signature
+ * @module dsh-plugin-ptc-quickjs/src/signature
  */
 
-export const DEFAULT_MAX_DEPTH = 12
+export const DEFAULT_MAX_DEPTH = 24
 export const DEFAULT_MAX_RETURN_TYPE_CHARS = 240
 
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/
@@ -26,16 +30,41 @@ function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+/** Safe raw schema text for a diagnostic: complete JSON when serializable. */
+function rawSchemaText(value) {
+  let text
+  try {
+    text = JSON.stringify(value)
+  } catch {
+    text = String(value)
+  }
+  return text === undefined ? 'undefined' : text
+}
+
+/** Render an explicit diagnostic type carrying reason and raw schema JSON. */
+function schemaDiagnostic(reason, raw) {
+  return 'SchemaDiagnostic<' + JSON.stringify(reason) + ', ' + JSON.stringify(rawSchemaText(raw)) + '>'
+}
+
 /** Render an object key: bare when valid TypeScript identifier, else quoted. */
 function renderKey(name) {
   return IDENTIFIER.test(name) ? name : JSON.stringify(name)
 }
 
-/** Render a scalar literal type. */
+/** Render a scalar/structural JSON literal type; never blanket 'unknown'. */
 function literalType(value) {
-  return value === null || ['string', 'number', 'boolean'].includes(typeof value)
-    ? JSON.stringify(value)
-    : 'unknown'
+  if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) {
+    return JSON.stringify(value)
+  }
+  if (Array.isArray(value)) {
+    return '[' + value.map((entry) => literalType(entry)).join(', ') + ']'
+  }
+  if (isRecord(value)) {
+    const fields = Object.entries(value)
+    if (fields.length === 0) return 'Record<string, never>'
+    return '{ ' + fields.map(([key, entry]) => renderKey(key) + ': ' + literalType(entry) + ';').join(' ') + ' }'
+  }
+  return schemaDiagnostic('literal value is not lossless JSON', value)
 }
 
 /** Collapse a schema description into one safe single-line comment body. */
@@ -45,7 +74,36 @@ function schemaDescription(schema) {
   return text.length > 0 ? text : undefined
 }
 
-/** Resolve a local JSON pointer ref (`#/$defs/...` or `#/definitions/...`). */
+/** Render validation constraints that TypeScript type syntax cannot express. */
+function constraintNotes(schema) {
+  if (!isRecord(schema)) return undefined
+  const notes = []
+  const push = (label, value) => {
+    if (value !== undefined) notes.push(label + ' ' + rawSchemaText(value))
+  }
+  for (const key of ['minLength', 'maxLength', 'pattern', 'format', 'contentEncoding', 'contentMediaType']) {
+    push(key, schema[key])
+  }
+  for (const key of ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf']) {
+    push(key, schema[key])
+  }
+  for (const key of ['minItems', 'maxItems', 'uniqueItems']) push(key, schema[key])
+  for (const key of ['minProperties', 'maxProperties']) push(key, schema[key])
+  if (schema.nullable === true) notes.push('nullable true')
+  return notes.length > 0 ? notes.join('; ') : undefined
+}
+
+/** Combine a property/schema description with its constraints. */
+function schemaDocParts(schema) {
+  const parts = []
+  const description = schemaDescription(schema)
+  if (description !== undefined) parts.push(description)
+  const notes = constraintNotes(schema)
+  if (notes !== undefined) parts.push(notes)
+  return parts
+}
+
+/** Resolve a schema pointer ref (`#/$defs/...`, `#/definitions/...`) within the root schema. */
 function resolveLocalRef(ref, root) {
   if (typeof ref !== 'string' || !ref.startsWith('#/')) return undefined
   let node = root
@@ -86,11 +144,19 @@ function reachesAny(ref, targets, refs) {
 
 const NO_REFS = new Set()
 
-/** Render a local ref as an alias, guarding against circular aliases. */
+/** Render a local ref as a named alias, with explicit diagnostics on failure. */
 function refType(ref, scope) {
+  if (typeof ref !== 'string') {
+    return schemaDiagnostic('$ref is not a string', { $ref: ref })
+  }
   const target = resolveLocalRef(ref, scope.refs.root)
-  if (target === undefined || typeof ref !== 'string' || reachesAny(ref, scope.unguarded, scope.refs)) {
-    return 'unknown'
+  if (target === undefined) {
+    return schemaDiagnostic('unresolved local $ref "' + ref + '"', { $ref: ref })
+  }
+  const known = scope.refs.byRef.get(ref)
+  if (known !== undefined) return known.name
+  if (reachesAny(ref, scope.unguarded, scope.refs)) {
+    return schemaDiagnostic('cyclic $ref "' + ref + '" is not alias-safe', { $ref: ref })
   }
   if (scope.owner !== undefined) {
     let uses = scope.refs.unguardedUses.get(scope.owner)
@@ -100,19 +166,21 @@ function refType(ref, scope) {
     }
     uses.add(ref)
   }
-  const known = scope.refs.byRef.get(ref)
-  if (known !== undefined) return known.name
-  const alias = { name: aliasName(ref, scope.refs), type: 'unknown' }
+  const alias = { name: aliasName(ref, scope.refs), type: 'never' }
   scope.refs.byRef.set(ref, alias)
+  const targetDoc = schemaDocParts(target)
+  alias.doc = targetDoc.length > 0 ? targetDoc.join('; ') : undefined
   alias.type = schemaType(target, 0, {
     refs: scope.refs,
     unguarded: new Set([...scope.unguarded, ref]),
     owner: ref,
+    maxDepth: scope.maxDepth,
   })
   return alias.name
 }
 
 function compositeSchemaType(value, depth, scope) {
+  if (Object.hasOwn(value, 'const')) return literalType(value.const)
   if (Array.isArray(value.enum)) {
     return value.enum.map(literalType).join(' | ') || 'never'
   }
@@ -121,7 +189,7 @@ function compositeSchemaType(value, depth, scope) {
     return union.map((entry) => `(${schemaType(entry, depth + 1, scope)})`).join(' | ') || 'never'
   }
   if (Array.isArray(value.allOf)) {
-    return value.allOf.map((entry) => `(${schemaType(entry, depth + 1, scope)})`).join(' & ') || 'unknown'
+    return value.allOf.map((entry) => `(${schemaType(entry, depth + 1, scope)})`).join(' & ') || 'never'
   }
   if (Array.isArray(value.type)) {
     return value.type.map((type) => schemaType({ ...value, type }, depth + 1, scope)).join(' | ')
@@ -132,13 +200,17 @@ function compositeSchemaType(value, depth, scope) {
 function objectMembers(value, depth, scope) {
   const properties = isRecord(value.properties) ? value.properties : {}
   const required = new Set(Array.isArray(value.required) ? value.required : [])
-  const memberScope = { refs: scope.refs, unguarded: NO_REFS }
+  const memberScope = { refs: scope.refs, unguarded: NO_REFS, maxDepth: scope.maxDepth }
   const members = Object.entries(properties).map(([key, schema]) => ({
     text: `${renderKey(key)}${required.has(key) ? '' : '?'}: ${schemaType(schema, depth + 1, memberScope)};`,
-    description: schemaDescription(schema),
+    description: schemaDocParts(schema).join('; ') || undefined,
   }))
   if (members.length > 0 && value.additionalProperties !== false) {
-    members.push({ text: '[key: string]: JsonValue;' })
+    if (isRecord(value.additionalProperties)) {
+      members.push({ text: `[key: string]: ${schemaType(value.additionalProperties, depth + 1, memberScope)};` })
+    } else {
+      members.push({ text: '[key: string]: JsonValue;' })
+    }
   }
   return members
 }
@@ -148,9 +220,11 @@ function objectSchemaType(value, depth, scope) {
   if (members.length === 0) {
     return value.additionalProperties === false
       ? 'Record<string, never>'
-      : 'Record<string, JsonValue>'
+      : isRecord(value.additionalProperties)
+        ? `Record<string, ${schemaType(value.additionalProperties, depth + 1, { refs: scope.refs, unguarded: NO_REFS, maxDepth: scope.maxDepth })}>`
+        : 'Record<string, JsonValue>'
   }
-  return `{ ${members.map(({ text }) => text).join(' ')} }`
+  return `{ ${members.map(({ text, description }) => (description === undefined ? '' : '/* ' + description.replaceAll('*/', '*\\/') + ' */ ') + text).join(' ')} }`
 }
 
 function typedSchemaType(value, depth, scope) {
@@ -163,26 +237,47 @@ function typedSchemaType(value, depth, scope) {
     case 'number':
     case 'integer':
       return 'number'
-    case 'array':
-      return value.items === undefined
-        ? 'JsonValue[]'
-        : `Array<${schemaType(value.items, depth + 1, { refs: scope.refs, unguarded: NO_REFS })}>`
+    case 'array': {
+      const itemScope = { refs: scope.refs, unguarded: NO_REFS, maxDepth: scope.maxDepth }
+      if (value.items === undefined) return 'JsonValue[]'
+      if (Array.isArray(value.items)) {
+        return '[' + value.items.map((item) => schemaType(item, depth + 1, itemScope)).join(', ') + ']'
+      }
+      const items = schemaType(value.items, depth + 1, itemScope)
+      return items.includes(' | ') || items.includes(' & ') ? `(${items})[]` : `${items}[]`
+    }
     case 'object':
       return objectSchemaType(value, depth, scope)
     case 'json':
       return 'JsonValue'
     default:
-      return 'unknown'
+      return schemaDiagnostic('unsupported JSON Schema type "' + String(value.type) + '"', value)
   }
 }
 
 function schemaType(value, depth, scope) {
   if (value === false) return 'never'
   if (value === true) return 'JsonValue'
-  if (!isRecord(value) || depth > scope.maxDepth) return 'unknown'
+  if (!isRecord(value)) {
+    return schemaDiagnostic('schema node is not an object', value)
+  }
+  if (depth > scope.maxDepth) {
+    return schemaDiagnostic('schema depth exceeds maxDepth ' + String(scope.maxDepth), value)
+  }
   if ('$ref' in value) return refType(value.$ref, scope)
   if ('const' in value) return literalType(value.const)
-  return compositeSchemaType(value, depth, scope) ?? typedSchemaType(value, depth, scope)
+  const composite = compositeSchemaType(value, depth, scope)
+  if (composite !== undefined) return composite
+  if (value.type === undefined) {
+    if (isRecord(value.properties) || Array.isArray(value.required)) {
+      return objectSchemaType(value, depth, scope)
+    }
+    if (value.items !== undefined) {
+      return typedSchemaType({ ...value, type: 'array' }, depth, scope)
+    }
+    return 'JsonValue'
+  }
+  return typedSchemaType(value, depth, scope)
 }
 
 /** Render a top-level argument object as multiline members with inline docs. */
@@ -195,7 +290,7 @@ function topLevelMembers(schema, scope) {
   return members.length > 0 ? members : undefined
 }
 
-/** Build the single tool signature and its local-ref alias declarations. */
+/** Build the single tool signature and its local-ref/diagnostic alias declarations. */
 function toolSignature(tool, sharedNames, maxDepth, maxReturnTypeChars) {
   const name = String(tool.name)
   const prefixBase = `T_${name.replace(/[^\w$]/gu, '_')}_`
@@ -208,16 +303,25 @@ function toolSignature(tool, sharedNames, maxDepth, maxReturnTypeChars) {
   }
   const paramsScope = { refs: paramsRefs, unguarded: NO_REFS, maxDepth }
   const members = topLevelMembers(tool.parameters, paramsScope)
+  const topLevelDocs = schemaDocParts(tool.parameters ?? {})
+  const topLevelNotes = constraintNotes(tool.parameters)
   const paramsText = members
     ? [
+        ...(topLevelDocs.length === 0
+          ? []
+          : [`  // ${topLevelDocs.join('; ').replaceAll('*/', '*\\/')}`]),
+        ...(topLevelNotes === undefined
+          ? []
+          : [`  // arguments constraints: ${topLevelNotes.replaceAll('*/', '*\\/')}`]),
         `  ${JSON.stringify(name)}: (args: {`,
-        ...members.map(({ text, description }) => `    ${text}${description ? ` // ${description}` : ''}`),
-        `  }) => RESULT;`,
+        ...members.map(({ text, description }) => `    ${text}${description ? ` // ${description.replaceAll('*/', '*\\/')}` : ''}`),
+        '  }) => RESULT;',
       ]
     : [`  ${JSON.stringify(name)}: (args: ${schemaType(tool.parameters ?? {}, 0, paramsScope)}) => RESULT;`]
 
   let returnType = 'JsonValue'
   let outputAliases = []
+  let resultAliasLine = null
   if (tool.output !== undefined) {
     const outputRefs = {
       root: tool.output,
@@ -228,17 +332,20 @@ function toolSignature(tool, sharedNames, maxDepth, maxReturnTypeChars) {
     }
     const outputScope = { refs: outputRefs, unguarded: NO_REFS, maxDepth }
     const rendered = schemaType(tool.output, 0, outputScope)
-    if (rendered.length > 0 && rendered.length <= maxReturnTypeChars) {
+    outputAliases = [...outputRefs.byRef.values()]
+    if (rendered.length > maxReturnTypeChars) {
+      const resultName = `R_${name.replace(/[^\w$]/gu, '_')}_Result`
+      resultAliasLine = `type ${resultName} = ${rendered};`
+      returnType = resultName
+    } else {
       returnType = rendered
-      outputAliases = [...outputRefs.byRef.values()]
-    } else if (outputRefs.byRef.size > 0) {
-      returnType = 'JsonValue'
     }
   }
   const lines = paramsText.map((line) => line.replace('RESULT', `Promise<${returnType}>`))
   const aliases = [
-    ...[...paramsRefs.byRef.values()].map((alias) => `type ${alias.name} = ${alias.type};`),
-    ...outputAliases.map((alias) => `type ${alias.name} = ${alias.type};`),
+    ...[...paramsRefs.byRef.values()].map((alias) => (`${alias.doc ? '// ' + alias.doc.replaceAll('*/', '*\\/') + '\\n' : ''}type ${alias.name} = ${alias.type};`)),
+    ...outputAliases.map((alias) => (`${alias.doc ? '// ' + alias.doc.replaceAll('*/', '*\\/') + '\\n' : ''}type ${alias.name} = ${alias.type};`)),
+    ...(resultAliasLine === null ? [] : [resultAliasLine]),
   ]
   return { aliases, lines }
 }
@@ -246,13 +353,13 @@ function toolSignature(tool, sharedNames, maxDepth, maxReturnTypeChars) {
 /** Tool description rendered as indented line comments. */
 function descriptionLines(description, indent = '  ') {
   if (typeof description !== 'string' || description.length === 0) return []
-  return description.split(/\r\n?|\n|\u2028|\u2029/gu).map((line) => `${indent}// ${line.trim()}`)
+  return description.split(/\r\n?|\n|\u2028|\u2029/gu).map((line) => `${indent}// ${line.trim().replaceAll('*/', '*\\/')}`)
 }
 
 /**
  * Compile visible tool schemas into one compact TypeScript SDK declaration.
  * Tools are emitted in lexicographic name order so an unchanged tool set
- * always produces byte-identical text.
+ * yields byte-identical text.
  * @param {readonly { name: string, description?: string, parameters?: unknown, output?: unknown }[]} tools
  * @param {{ maxDepth?: number, maxReturnTypeChars?: number }} [options]
  * @returns {string}
@@ -276,6 +383,9 @@ export function compileToolSignatures(tools, options = {}) {
     signatureLines.push(...signature.lines)
   }
   const lines = [
+    'type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };',
+    'type SchemaDiagnostic<Reason extends string, Raw extends string> = { readonly __schemaDiagnostic: Reason; readonly __rawSchema: Raw };',
+    '',
     ...aliasLines,
     ...(aliasLines.length > 0 ? [''] : []),
     'declare const tools: {',

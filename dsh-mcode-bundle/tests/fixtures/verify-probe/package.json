@@ -1,5 +1,5 @@
 {
-  "name": "@mcode-fixture/verify-probe",
+  "name": "@dsh-fixture/verify-probe",
   "version": "0.0.1",
   "private": true,
   "description": "Test-only probe plugin: logs session events, checks fork/replay equality, registers fixture tools, and hot-loads a test tool plugin mid-turn.",

@@ -3,18 +3,20 @@
  *
  * dsh 0.3 refuses unknown required session events during cold reads, so
  * production writes use the ignorable plugin-record carrier
- * `plugin:mcode/ptc-store` through `appendPluginRecord()`. The logical event
- * name from the design is `mcode/ptc-store`; reconstruction accepts both so
+ * `plugin:ptc-quickjs/ptc-store` through `appendPluginRecord()`. The logical event
+ * name from the design is `ptc-quickjs/ptc-store`; reconstruction also accepts the legacy `mcode/ptc-store` name so
  * in-memory seeds and tests can use either name.
  *
  * A record carries the complete post-change store map in `entries` (key to
  * value JSON text), matching the checkpoint pattern of Step 1: replaying the
  * log in order yields the same map without depending on hidden deltas.
- * @module dsh-plugin-mcode-ptc-quickjs/src/store-state
+ * @module dsh-plugin-ptc-quickjs/src/store-state
  */
 
-export const MCODE_PTC_STORE_EVENT = 'mcode/ptc-store'
-export const MCODE_PTC_STORE_RECORD = 'plugin:mcode/ptc-store'
+export const PTC_STORE_EVENT = 'ptc-quickjs/ptc-store'
+export const PTC_STORE_RECORD = 'plugin:ptc-quickjs/ptc-store'
+export const LEGACY_PTC_STORE_EVENT = 'mcode/ptc-store'
+export const LEGACY_PTC_STORE_RECORD = 'plugin:mcode/ptc-store'
 export const PTC_STORE_STATE_VERSION = 1
 export const DEFAULT_MAX_STORE_KEY_LENGTH = 128
 
@@ -38,7 +40,7 @@ function isValidValueJson(value) {
 export function storeStateFromEvent(event) {
   if (event === null || typeof event !== 'object') return undefined
   const type = event.type
-  if (type !== MCODE_PTC_STORE_EVENT && type !== MCODE_PTC_STORE_RECORD) return undefined
+  if (type !== PTC_STORE_EVENT && type !== PTC_STORE_RECORD && type !== LEGACY_PTC_STORE_EVENT && type !== LEGACY_PTC_STORE_RECORD) return undefined
   const data = event.data
   if (!isRecord(data)) return undefined
   const entries = isRecord(data.entries) ? data.entries : undefined

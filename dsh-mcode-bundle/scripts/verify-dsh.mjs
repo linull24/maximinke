@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * Isolated real-dsh verification for maximinke Steps 0-3.
+ * Isolated real-dsh verification for maximinke Steps 0-4.
  *
  * Creates a temporary DSH_HOME with a headless profile, links the bundle's
  * packages into that profile's node_modules, mounts the deterministic
- * @mcode-fixture/verify-llm adapter, runs the real dsh CLI, asserts observable
+ * @dsh-fixture/verify-llm adapter, runs the real dsh CLI, asserts observable
  * results, and removes the temporary home afterwards. The user's $HOME/.dsh
  * profile and settings are never read or changed.
  */
@@ -53,13 +53,14 @@ function setupProfile(homeDir) {
   }, null, 2) + '\n')
   writeFileSync(join(profileDir, 'cordis.patch.yml'), '[]\n')
   writeFileSync(join(profileDir, 'pnpm-workspace.yaml'), 'packages:\n  - .\n')
-  linkPackage(profileDir, 'dsh-plugin-mcode-shell', join(bundleRoot, 'packages', 'shell'))
-  linkPackage(profileDir, 'dsh-plugin-mcode-compactor', join(bundleRoot, 'packages', 'compactor'))
-  linkPackage(profileDir, 'dsh-plugin-mcode-prefix-freeze', join(bundleRoot, 'packages', 'prefix-freeze'))
-  linkPackage(profileDir, 'dsh-plugin-mcode-ptc-quickjs', join(bundleRoot, 'packages', 'ptc-quickjs'))
-  linkPackage(profileDir, '@mcode-fixture/verify-llm', join(bundleRoot, 'tests', 'fixtures', 'verify-llm'))
-  linkPackage(profileDir, '@mcode-fixture/verify-probe', join(bundleRoot, 'tests', 'fixtures', 'verify-probe'))
-  linkPackage(profileDir, '@mcode-fixture/verify-ptc-toggle', join(bundleRoot, 'tests', 'fixtures', 'verify-ptc-toggle'))
+  linkPackage(profileDir, 'dsh-plugin-shell', join(bundleRoot, 'packages', 'shell'))
+  linkPackage(profileDir, 'dsh-plugin-compactor', join(bundleRoot, 'packages', 'compactor'))
+  linkPackage(profileDir, 'dsh-plugin-prefix-freeze', join(bundleRoot, 'packages', 'prefix-freeze'))
+  linkPackage(profileDir, 'dsh-plugin-ptc-quickjs', join(bundleRoot, 'packages', 'ptc-quickjs'))
+  linkPackage(profileDir, 'dsh-plugin-tool-search', join(bundleRoot, 'packages', 'tool-search'))
+  linkPackage(profileDir, '@dsh-fixture/verify-llm', join(bundleRoot, 'tests', 'fixtures', 'verify-llm'))
+  linkPackage(profileDir, '@dsh-fixture/verify-probe', join(bundleRoot, 'tests', 'fixtures', 'verify-probe'))
+  linkPackage(profileDir, '@dsh-fixture/verify-ptc-toggle', join(bundleRoot, 'tests', 'fixtures', 'verify-ptc-toggle'))
   return profileDir
 }
 
@@ -74,7 +75,7 @@ function patchYaml({ model = 'fixture-model', rows = [], disableBasicCompaction 
   const lines = [
     '- id: agent-default-model',
     '  config:',
-    '    provider: mcode-fixture',
+    '    provider: dsh-fixture',
     '    model: ' + yamlScalar(model),
   ]
   if (disableBasicCompaction) {
@@ -101,7 +102,7 @@ function patchYaml({ model = 'fixture-model', rows = [], disableBasicCompaction 
 function fixtureRow(logFile, scenario, extra = {}) {
   return {
     id: 'verify-llm',
-    name: '@mcode-fixture/verify-llm',
+    name: '@dsh-fixture/verify-llm',
     config: {
       logFile,
       scenario,
@@ -182,13 +183,13 @@ async function main() {
       const logFile = join(homeDir, 'step0-llm.jsonl')
       const patch = patchYaml({ rows: [
         fixtureRow(logFile, 'ping'),
-        { id: 'mcode-shell', name: 'dsh-plugin-mcode-shell', config: { probeFile } },
+        { id: 'shell', name: 'dsh-plugin-shell', config: { probeFile } },
       ] })
       const run = runHeadless(homeDir, 'step0-on.yml', patch, ['ping'])
       assert.equal(run.status, 0, run.stderr)
       assert.equal(run.stdout.trim(), 'pong')
       const probe = parseJsonLines(probeFile)
-      const events = probe.filter(entry => entry.plugin === 'dsh-plugin-mcode-shell').map(entry => entry.event)
+      const events = probe.filter(entry => entry.plugin === 'dsh-plugin-shell').map(entry => entry.event)
       assert.deepEqual(events, ['apply', 'dispose'])
       record('Step 0 shell mount', 'real dsh --profile headless returned pong; probe=apply,dispose')
     }
@@ -225,8 +226,8 @@ async function main() {
         disableBasicCompaction: true,
         rows: [
           fixtureRow(seedLog, 'compaction-seed', modelConfig),
-          { id: 'verify-probe', name: '@mcode-fixture/verify-probe', config: { logFile: eventLog, forkCheckTurn: 2 } },
-          { id: 'mcode-compactor', name: 'dsh-plugin-mcode-compactor', config: compactorConfig },
+          { id: 'verify-probe', name: '@dsh-fixture/verify-probe', config: { logFile: eventLog, forkCheckTurn: 2 } },
+          { id: 'compactor', name: 'dsh-plugin-compactor', config: compactorConfig },
         ],
       })
       const seedRun = runHeadless(homeDir, 'step1-seed.yml', seedPatch, ['seed task'])
@@ -240,8 +241,8 @@ async function main() {
         disableBasicCompaction: true,
         rows: [
           fixtureRow(continueLog, 'compaction-continue', modelConfig),
-          { id: 'verify-probe', name: '@mcode-fixture/verify-probe', config: { logFile: eventLog, forkCheckTurn: 2 } },
-          { id: 'mcode-compactor', name: 'dsh-plugin-mcode-compactor', config: compactorConfig },
+          { id: 'verify-probe', name: '@dsh-fixture/verify-probe', config: { logFile: eventLog, forkCheckTurn: 2 } },
+          { id: 'compactor', name: 'dsh-plugin-compactor', config: compactorConfig },
         ],
       })
       const continueRun = runHeadless(homeDir, 'step1-continue.yml', continuePatch, ['--session-id', sessionId, 'continue task'])
@@ -250,8 +251,8 @@ async function main() {
 
       const compacted = parseJsonLines(compactorProbe).filter(entry => entry.event === 'compacted')
       assert.equal(compacted.length, 1, 'small reserveTokens must trigger exactly one compaction')
-      assert.equal(compacted[0].recordType, 'plugin:mcode/compaction-committed')
-      assert.equal(compacted[0].logicalEvent, 'mcode/compaction-committed')
+      assert.equal(compacted[0].recordType, 'plugin:compactor/compaction-committed')
+      assert.equal(compacted[0].logicalEvent, 'compactor/compaction-committed')
       assert.equal(compacted[0].projectionSummaryPresent, true)
       assert.equal(compacted[0].projectionCutSeq, compacted[0].shadowedRange.end)
       assert.ok(compacted[0].tokensBefore > 0)
@@ -264,16 +265,16 @@ async function main() {
 
       const continueMain = continueCalls.find(entry => entry.purpose === null)
       assert.ok(continueMain, 'continue run must issue a main model request')
-      assert.ok(continueMain.messages.some(message => message.source?.kind === 'mcode-compaction'),
+      assert.ok(continueMain.messages.some(message => ['compact-checkpoint', 'compaction'].includes(message.source?.kind)),
         'replacement checkpoint user message must enter the model request')
       const continueRequestBytes = JSON.stringify(continueMain.messages)
-      assert.match(continueRequestBytes, /<mcode-compaction-summary>/)
+      assert.match(continueRequestBytes, /<compaction-summary>/)
       assert.match(continueRequestBytes, /dead end/)
       assert.doesNotMatch(continueRequestBytes, /deterministic history payload/,
         'shadowed seed history must not enter the compacted model request')
 
       const eventRows = parseJsonLines(eventLog)
-      const recordEvent = eventRows.find(entry => entry.kind === 'session-event' && entry.type === 'plugin:mcode/compaction-committed')
+      const recordEvent = eventRows.find(entry => entry.kind === 'session-event' && entry.type === 'plugin:compactor/compaction-committed')
       assert.ok(recordEvent, 'ignorable compaction record must be published on the session event feed')
       assert.equal(recordEvent.ignorable, true)
       const forkRow = eventRows.find(entry => entry.kind === 'fork' && entry.turn === 2)
@@ -284,7 +285,7 @@ async function main() {
       const run2Stop = eventRows.filter(entry => entry.kind === 'turn-stopping' && entry.turn === 2).at(-1)
       assert.ok(run2Stop)
       assert.ok(run2Stop.eventTypes.includes('compaction/summary'))
-      assert.ok(run2Stop.eventTypes.includes('plugin:mcode/compaction-committed'))
+      assert.ok(run2Stop.eventTypes.includes('plugin:compactor/compaction-committed'))
       assert.ok(run2Stop.userTexts.includes('seed task'))
       assert.ok(run2Stop.assistantTextLengths.some(length => length > 500))
       record('Step 1 compactor', 'reserveTokens=1 triggered 1 compaction; record ignored=true; fork/replay equal')
@@ -295,7 +296,7 @@ async function main() {
         disableBasicCompaction: true,
         rows: [
           fixtureRow(replayLog, 'compaction-continue', modelConfig),
-          { id: 'verify-probe', name: '@mcode-fixture/verify-probe', config: { logFile: replayProbe } },
+          { id: 'verify-probe', name: '@dsh-fixture/verify-probe', config: { logFile: replayProbe } },
         ],
       })
       const replayRun = runHeadless(homeDir, 'step1-off.yml', offPatch, ['--session-id', sessionId, 'third task'])
@@ -308,11 +309,11 @@ async function main() {
         JSON.stringify(continueMain.messages),
         'cold replay without the plugin must rebuild the exact compacted request prefix',
       )
-      assert.ok(replayMain.messages.some(message => message.source?.kind === 'mcode-compaction'))
+      assert.ok(replayMain.messages.some(message => ['compact-checkpoint', 'compaction'].includes(message.source?.kind)))
       const replayRows = parseJsonLines(replayProbe)
       const replayStop = replayRows.filter(entry => entry.kind === 'turn-stopping' && entry.turn === 3).at(-1)
       assert.ok(replayStop)
-      assert.ok(replayStop.eventTypes.includes('plugin:mcode/compaction-committed'))
+      assert.ok(replayStop.eventTypes.includes('plugin:compactor/compaction-committed'))
       assert.ok(replayStop.userTexts.includes('seed task'), 'raw original user history must remain in the log')
       assert.ok(replayStop.assistantTextLengths.some(length => length > 500), 'raw original assistant history must remain in the log')
       record('Step 1 uninstall/replay', 'without compactor entry the persisted session loads and rebuilds the same compacted request; raw history intact')
@@ -329,18 +330,18 @@ async function main() {
         rows: [
           fixtureRow(prefixLog, 'prefix', { contextWindow: 128000, defaultMaxTokens: 4096 }),
           {
-            id: 'mcode-prefix-freeze',
-            name: 'dsh-plugin-mcode-prefix-freeze',
+            id: 'prefix-freeze',
+            name: 'dsh-plugin-prefix-freeze',
             config: { enabled: true, probeFile: freezeProbe },
           },
           {
             id: 'verify-probe',
-            name: '@mcode-fixture/verify-probe',
+            name: '@dsh-fixture/verify-probe',
             config: {
               logFile: probeLog,
               hotLoadTurn: 1,
               hotLoadAtStep: 2,
-              hotToolName: 'mcode_hot_tool',
+              hotToolName: 'hot_tool',
               followupAfterTurn: 1,
               followupText: 'next turn task',
             },
@@ -362,10 +363,10 @@ async function main() {
       assert.equal(systemBytes[1], systemBytes[0], 'step 2 system prompt must match step 1 byte for byte')
       assert.equal(systemBytes[2], systemBytes[0], 'step 3 system prompt must match step 1 byte for byte')
       for (const entry of turn1Calls) {
-        assert.equal(entry.tools.some(tool => tool.name === 'mcode_hot_tool'), false,
+        assert.equal(entry.tools.some(tool => tool.name === 'hot_tool'), false,
           'hot-loaded tool must stay hidden during the rest of turn 1')
       }
-      assert.equal(turn2Call.tools.some(tool => tool.name === 'mcode_hot_tool'), true,
+      assert.equal(turn2Call.tools.some(tool => tool.name === 'hot_tool'), true,
         'hot-loaded tool must enter the frozen view at the next turn boundary')
       assert.ok(turn2Call.tools.length > turn1Calls[0].tools.length)
 
@@ -390,9 +391,9 @@ async function main() {
       const snapshots = freezeRows.filter(entry => entry.event === 'snapshot')
       assert.equal(snapshots.length, 2, 'one snapshot per turn')
       assert.equal(snapshots[0].turn, 1)
-      assert.equal(snapshots[0].toolNames.includes('mcode_hot_tool'), false)
+      assert.equal(snapshots[0].toolNames.includes('hot_tool'), false)
       assert.equal(snapshots[1].turn, 2)
-      assert.equal(snapshots[1].toolNames.includes('mcode_hot_tool'), true)
+      assert.equal(snapshots[1].toolNames.includes('hot_tool'), true)
       assert.ok(freezeRows.some(entry => entry.event === 'release' && entry.reason === 'turn-start'))
       const disposeRow = freezeRows.find(entry => entry.event === 'dispose')
       assert.ok(disposeRow, 'prefix-freeze disposer must run')
@@ -404,8 +405,8 @@ async function main() {
 
     const fiveFileWorkspace = createFiveFileWorkspace(homeDir)
     const ptcRow = (probeFile, extra = {}) => ({
-      id: 'mcode-ptc-quickjs',
-      name: 'dsh-plugin-mcode-ptc-quickjs',
+      id: 'ptc-quickjs',
+      name: 'dsh-plugin-ptc-quickjs',
       config: {
         enabled: true,
         probeFile,
@@ -415,9 +416,23 @@ async function main() {
       },
     })
     const freezeRow = freezeProbe => ({
-      id: 'mcode-prefix-freeze',
-      name: 'dsh-plugin-mcode-prefix-freeze',
+      id: 'prefix-freeze',
+      name: 'dsh-plugin-prefix-freeze',
       config: { enabled: true, probeFile: freezeProbe },
+    })
+    const toolSearchRow = (searchProbe, extra = {}) => ({
+      id: 'tool-search',
+      name: 'dsh-plugin-tool-search',
+      config: {
+        enabled: true,
+        probeFile: searchProbe,
+        minTools: 64,
+        schemaWindowRatio: 0.15,
+        contextWindowFallback: 128000,
+        topKDefault: 5,
+        topKMax: 20,
+        ...extra,
+      },
     })
 
     // ---- Step 3a: one run_code reads five files, compared with native sequential reads ----
@@ -431,7 +446,7 @@ async function main() {
         fixtureRow(ptcLog, 'ptc-five-files'),
         freezeRow(freezeProbe),
         ptcRow(ptcProbe),
-        { id: 'verify-probe', name: '@mcode-fixture/verify-probe', config: { logFile: eventProbe } },
+        { id: 'verify-probe', name: '@dsh-fixture/verify-probe', config: { logFile: eventProbe } },
       ] })
       const run = runHeadless(homeDir, 'step3-five-ptc.yml', patch, ['read 5 files and count lines'], { cwd: fiveFileWorkspace })
       assert.equal(run.status, 0, run.stderr)
@@ -530,7 +545,7 @@ async function main() {
         fixtureRow(log, 'ptc-protected-write', { protectedPath }),
         freezeRow(join(homeDir, 'step3-protected-freeze.jsonl')),
         ptcRow(ptcProbe),
-        { id: 'verify-probe', name: '@mcode-fixture/verify-probe', config: { logFile: eventProbe } },
+        { id: 'verify-probe', name: '@dsh-fixture/verify-probe', config: { logFile: eventProbe } },
       ] })
       const run = runHeadless(homeDir, 'step3-protected.yml', patch, ['write a protected path'], { cwd: fiveFileWorkspace })
       assert.equal(run.status, 0, run.stderr)
@@ -582,7 +597,7 @@ async function main() {
         fixtureRow(writeLog, 'ptc-store-write'),
         freezeRow(join(homeDir, 'step3-store-write-freeze.jsonl')),
         ptcRow(writeProbe),
-        { id: 'verify-probe', name: '@mcode-fixture/verify-probe', config: { logFile: writeEvents } },
+        { id: 'verify-probe', name: '@dsh-fixture/verify-probe', config: { logFile: writeEvents } },
       ] })
       const writeRun = runHeadless(homeDir, 'step3-store-write.yml', writePatch, ['store counter'], { cwd: fiveFileWorkspace })
       assert.equal(writeRun.status, 0, writeRun.stderr)
@@ -595,8 +610,8 @@ async function main() {
       const writeProbeRows = parseJsonLines(writeProbe)
       const persisted = writeProbeRows.filter(row => row.event === 'store-persisted')
       assert.equal(persisted.length, 1, 'one run_code store commit must persist once in post-execute')
-      assert.equal(persisted[0].recordType, 'plugin:mcode/ptc-store')
-      assert.equal(persisted[0].logicalEvent, 'mcode/ptc-store')
+      assert.equal(persisted[0].recordType, 'plugin:ptc-quickjs/ptc-store')
+      assert.equal(persisted[0].logicalEvent, 'ptc-quickjs/ptc-store')
       assert.deepEqual(persisted[0].keys, ['counter'])
       assert.equal(persisted[0].entriesCount, 1)
       assert.deepEqual(persisted[0].writes, ['counter'])
@@ -605,8 +620,8 @@ async function main() {
       assert.equal(writeRunResult.ok, true)
       assert.deepEqual(writeRunResult.storedKeys, ['counter'])
       const writeEventRows = parseJsonLines(writeEvents)
-      const stickyRecord = writeEventRows.find(row => row.kind === 'session-event' && row.type === 'plugin:mcode/ptc-store')
-      assert.ok(stickyRecord, 'ignorable plugin:mcode/ptc-store record must be published on session events')
+      const stickyRecord = writeEventRows.find(row => row.kind === 'session-event' && row.type === 'plugin:ptc-quickjs/ptc-store')
+      assert.ok(stickyRecord, 'ignorable plugin:ptc-quickjs/ptc-store record must be published on session events')
       assert.equal(stickyRecord.ignorable, true)
       const writeDispose = writeProbeRows.find(row => row.event === 'dispose')
       assert.equal(writeDispose.poolAfter.disposed, true)
@@ -647,7 +662,7 @@ async function main() {
       assert.ok(offRead.parameters.properties?.file_path)
       assert.ok(offTools.length >= 10, 'full native JSON Schema tool list must be restored')
       record('Step 3 store/replay + uninstall',
-        'plugin:mcode/ptc-store ignorable record persisted in post-execute; replay loaded counter=41 -> next=42; cold run without plugin restored ' +
+        'plugin:ptc-quickjs/ptc-store ignorable record persisted in post-execute; replay loaded counter=41 -> next=42; cold run without plugin restored ' +
         String(offTools.length) + ' native JSON Schema tools and no run_code')
     }
 
@@ -661,7 +676,7 @@ async function main() {
         freezeRow(join(homeDir, 'step3-toggle-freeze.jsonl')),
         {
           id: 'verify-ptc-toggle',
-          name: '@mcode-fixture/verify-ptc-toggle',
+          name: '@dsh-fixture/verify-ptc-toggle',
           config: { probeFile: toggleProbe, ptcProbeFile: ptcProbe, timeoutMs: 3000, memoryLimitBytes: 16 * 1024 * 1024 },
         },
       ] })
@@ -707,12 +722,12 @@ async function main() {
         ptcRow(ptcProbe),
         {
           id: 'verify-probe',
-          name: '@mcode-fixture/verify-probe',
+          name: '@dsh-fixture/verify-probe',
           config: {
             logFile: join(homeDir, 'step3-freeze-hot-events.jsonl'),
             hotLoadTurn: 1,
             hotLoadAtStep: 2,
-            hotToolName: 'mcode_hot_tool',
+            hotToolName: 'hot_tool',
             followupAfterTurn: 1,
             followupText: 'next turn task',
           },
@@ -734,16 +749,16 @@ async function main() {
       for (const entry of turn1Calls) {
         assert.equal(entry.tools.length, 1)
         assert.equal(entry.tools[0].name, 'run_code')
-        assert.doesNotMatch(entry.tools[0].description, /mcode_hot_tool/, 'hot tool must stay out of turn 1 run_code signatures')
+        assert.doesNotMatch(entry.tools[0].description, /hot_tool/, 'hot tool must stay out of turn 1 run_code signatures')
       }
       assert.equal(turn2Call.tools.length, 1)
       assert.equal(turn2Call.tools[0].name, 'run_code')
-      assert.match(turn2Call.tools[0].description, /mcode_hot_tool/, 'hot tool must enter the next Turn run_code signatures')
+      assert.match(turn2Call.tools[0].description, /hot_tool/, 'hot tool must enter the next Turn run_code signatures')
       const ptcRows = parseJsonLines(ptcProbe)
       const viewSnapshots = ptcRows.filter(row => row.event === 'view-snapshot' && row.sessionId !== null)
       assert.equal(viewSnapshots.length, 2, 'one folded view snapshot per Turn')
-      assert.equal(viewSnapshots[0].toolNames.includes('mcode_hot_tool'), false)
-      assert.equal(viewSnapshots[1].toolNames.includes('mcode_hot_tool'), true)
+      assert.equal(viewSnapshots[0].toolNames.includes('hot_tool'), false)
+      assert.equal(viewSnapshots[1].toolNames.includes('hot_tool'), true)
       const freezeRows = parseJsonLines(freezeProbe)
       const freezeSnapshots = freezeRows.filter(row => row.event === 'snapshot')
       assert.equal(freezeSnapshots.length, 2)
@@ -754,7 +769,305 @@ async function main() {
       const freezeDispose = freezeRows.find(row => row.event === 'dispose')
       assert.equal(freezeDispose.remainingSnapshots, 0)
       record('Step 3 freeze cooperation',
-        'turn 1 steps 1-3 run_code view byte-identical and hot tool hidden; turn 2 rebuilt signatures include mcode_hot_tool; freeze snapshot/dispose cleared')
+        'turn 1 steps 1-3 run_code view byte-identical and hot tool hidden; turn 2 rebuilt signatures include hot_tool; freeze snapshot/dispose cleared')
+    }
+
+    // ---- Step 4a: deferred tool search with 80 mock tools, prefix freeze and next-turn activation ----
+    {
+      const log = join(homeDir, 'step4-80-llm.jsonl')
+      const ptcProbe = join(homeDir, 'step4-80-ptc-probe.jsonl')
+      const freezeProbe = join(homeDir, 'step4-80-freeze.jsonl')
+      const searchProbe = join(homeDir, 'step4-80-search-probe.jsonl')
+      const eventProbe = join(homeDir, 'step4-80-events.jsonl')
+      // Deliberately place ptc-quickjs before the tool-search row: the
+      // toolView Consumer is attached through ctx.inject(['toolView']),
+      // so the seam provider is locked upstream regardless of patch row order.
+      const patch = patchYaml({ rows: [
+        fixtureRow(log, 'tool-search-80'),
+        freezeRow(freezeProbe),
+        ptcRow(ptcProbe),
+        toolSearchRow(searchProbe),
+        {
+          id: 'verify-probe',
+          name: '@dsh-fixture/verify-probe',
+          config: {
+            logFile: eventProbe,
+            mockToolCount: 80,
+            followupAfterTurn: 1,
+            followupText: 'search next turn marker',
+          },
+        },
+      ] })
+      const run = runHeadless(homeDir, 'step4-80.yml', patch, ['tool search 80 tools'], { cwd: fiveFileWorkspace })
+      assert.equal(run.status, 0, run.stderr)
+      assert.match(run.stdout, /tool-search-next-turn-finished/)
+      const mainCalls = parseJsonLines(log).filter(entry => entry.purpose === null)
+      assert.equal(mainCalls.length, 5, 'turn 1 three steps plus turn 2 two steps')
+      const sessionId = mainCalls[0].sessionId
+      assert.ok(sessionId)
+      const turn1Calls = mainCalls.slice(0, 3)
+      const turn2Calls = mainCalls.slice(3, 5)
+      for (const entry of [...turn1Calls, ...turn2Calls]) {
+        assert.equal(entry.tools.length, 1, 'folded view still exposes only run_code as a top-level tool')
+        assert.equal(entry.tools[0].name, 'run_code')
+      }
+      const turn1ToolsBytes = turn1Calls.map(entry => JSON.stringify(entry.tools))
+      assert.equal(turn1ToolsBytes[1], turn1ToolsBytes[0], 'turn 1 step 2 tool view must stay byte-identical after a search hit')
+      assert.equal(turn1ToolsBytes[2], turn1ToolsBytes[0], 'turn 1 step 3 tool view must stay byte-identical after a search hit')
+      const turn1SystemBytes = turn1Calls.map(entry => JSON.stringify(entry.messages[0]))
+      assert.equal(turn1SystemBytes[1], turn1SystemBytes[0])
+      assert.equal(turn1SystemBytes[2], turn1SystemBytes[0])
+      const turn2ToolsBytes = turn2Calls.map(entry => JSON.stringify(entry.tools))
+      assert.equal(turn2ToolsBytes[1], turn2ToolsBytes[0], 'turn 2 step 2 tool view must stay byte-identical')
+      for (const entry of turn1Calls) {
+        assert.match(entry.tools[0].description, /search_tools/, 'turn 1 folded view exposes the search gateway')
+        assert.doesNotMatch(entry.tools[0].description, /fixture_tool_42/,
+          'unactivated mock tool must stay out of the turn 1 run_code signatures')
+      }
+      for (const entry of turn2Calls) {
+        assert.match(entry.tools[0].description, /fixture_tool_42/,
+          'search hit must enter the next Turn run_code signatures')
+      }
+      const step2ToolText = toolMessageText(turn1Calls[2].messages)
+      assert.match(step2ToolText, /"availableInCurrentTurn":false/,
+        'search hit must not become callable in the current Turn')
+      const finalToolText = toolMessageText(turn2Calls[1].messages)
+      assert.match(finalToolText, /"activated":true/, 'search hit becomes callable in the next Turn')
+      const searchFirstDescriptionChars = turn1Calls[0].tools[0].description.length
+      const searchFirstToolsBytes = JSON.stringify(turn1Calls[0].tools).length
+
+      const searchRows = parseJsonLines(searchProbe)
+      const viewTransforms = searchRows.filter(row => row.event === 'view-transform')
+      assert.ok(viewTransforms.length >= 2, 'one provider transform per Turn view build')
+      assert.equal(viewTransforms[0].selectedCount, 1)
+      assert.deepEqual(viewTransforms[0].selectedTools, ['search_tools'])
+      assert.equal(viewTransforms[0].triggeredBy, 'tool-count')
+      assert.ok(viewTransforms[0].toolCount > 64, 'threshold sees the full visible catalog')
+      const laterTransform = viewTransforms.at(-1)
+      assert.ok(laterTransform.selectedTools.includes('fixture_tool_42'))
+      assert.ok(laterTransform.selectedTools.includes('search_tools'))
+      assert.equal(laterTransform.selectedCount, 2)
+      const activationPersisted = searchRows.filter(row => row.event === 'activation-persisted')
+      assert.equal(activationPersisted.length, 1, 'one search hit commit must persist once in post-execute')
+      assert.equal(activationPersisted[0].recordType, 'plugin:tool-search/tool-activation')
+      assert.equal(activationPersisted[0].logicalEvent, 'tool-search/tool-activation')
+      assert.deepEqual(activationPersisted[0].activeTools, ['fixture_tool_42'])
+      assert.deepEqual(activationPersisted[0].added, ['fixture_tool_42'])
+      assert.ok(activationPersisted[0].recordSeq > 0)
+      const searchDispose = searchRows.find(row => row.event === 'dispose')
+      assert.ok(searchDispose, 'tool-search disposer must run')
+      assert.equal(searchDispose.remainingProviders, 0)
+      assert.equal(searchDispose.remainingCatalogs, 0)
+      assert.equal(searchDispose.remainingPending, 0)
+      const eventRows = parseJsonLines(eventProbe)
+      const activationEvent = eventRows.find(row => row.kind === 'session-event' && row.type === 'plugin:tool-search/tool-activation')
+      assert.ok(activationEvent, 'ignorable plugin:tool-search/tool-activation record must be published on session events')
+      assert.equal(activationEvent.ignorable, true)
+
+      const ptcRows = parseJsonLines(ptcProbe)
+      const viewSnapshots = ptcRows.filter(row => row.event === 'view-snapshot' && row.sessionId === sessionId)
+      assert.ok(viewSnapshots.length >= 2, 'one folded view snapshot per Turn')
+      assert.equal(viewSnapshots[0].seamApplied, true)
+      assert.ok(viewSnapshots[0].seamProviderIds.includes('tool-search'))
+      assert.deepEqual(viewSnapshots[0].toolNames, ['search_tools'])
+      assert.ok(viewSnapshots[0].rawToolCount > 64)
+      assert.ok(viewSnapshots.at(-1).toolNames.includes('fixture_tool_42'))
+      assert.equal(viewSnapshots.at(-1).toolCount, 2)
+      const ptcDispose = ptcRows.find(row => row.event === 'dispose')
+      assert.equal(ptcDispose.remainingViews, 0)
+      assert.equal(ptcDispose.poolAfter.disposed, true)
+
+      const freezeRows = parseJsonLines(freezeProbe)
+      const freezeSnapshots = freezeRows.filter(row => row.event === 'snapshot')
+      assert.ok(freezeSnapshots.length >= 2)
+      for (const snapshot of freezeSnapshots) {
+        assert.deepEqual(snapshot.toolNames, ['run_code'])
+        assert.equal(snapshot.toolCount, 1)
+      }
+      assert.equal(freezeRows.find(row => row.event === 'dispose').remainingSnapshots, 0)
+
+      // Baseline: same 80 mock tools and PTC, without tool-search mounted.
+      const baselineLog = join(homeDir, 'step4-baseline-llm.jsonl')
+      const baselinePtcProbe = join(homeDir, 'step4-baseline-ptc-probe.jsonl')
+      const baselinePatchText = patchYaml({ rows: [
+        fixtureRow(baselineLog, 'tool-search-baseline'),
+        freezeRow(join(homeDir, 'step4-baseline-freeze.jsonl')),
+        ptcRow(baselinePtcProbe),
+        {
+          id: 'verify-probe',
+          name: '@dsh-fixture/verify-probe',
+          config: { logFile: join(homeDir, 'step4-baseline-events.jsonl'), mockToolCount: 80 },
+        },
+      ] })
+      const baselineRun = runHeadless(homeDir, 'step4-baseline.yml', baselinePatchText, ['tool search baseline'], { cwd: fiveFileWorkspace })
+      assert.equal(baselineRun.status, 0, baselineRun.stderr)
+      assert.match(baselineRun.stdout, /tool-search-baseline-finished/)
+      const baselineCalls = parseJsonLines(baselineLog).filter(entry => entry.purpose === null)
+      assert.equal(baselineCalls.length, 1)
+      const baselineTools = baselineCalls[0].tools
+      assert.equal(baselineTools.length, 1)
+      assert.equal(baselineTools[0].name, 'run_code')
+      assert.match(baselineTools[0].description, /fixture_tool_42/)
+      const baselineDescriptionChars = baselineTools[0].description.length
+      const baselineToolsBytes = JSON.stringify(baselineTools).length
+      assert.ok(baselineDescriptionChars > searchFirstDescriptionChars + 2000,
+        'deferred tool search must keep the folded TS signature volume constant-level: ' +
+        String(searchFirstDescriptionChars) + ' vs baseline ' + String(baselineDescriptionChars))
+      assert.ok(baselineToolsBytes > searchFirstToolsBytes + 2000)
+
+      // Constant-level check: 160 mock tools produce the same first-Turn folded view as 80.
+      const log160 = join(homeDir, 'step4-160-llm.jsonl')
+      const searchProbe160 = join(homeDir, 'step4-160-search-probe.jsonl')
+      const patch160 = patchYaml({ rows: [
+        fixtureRow(log160, 'tool-search-80'),
+        freezeRow(join(homeDir, 'step4-160-freeze.jsonl')),
+        ptcRow(join(homeDir, 'step4-160-ptc-probe.jsonl')),
+        toolSearchRow(searchProbe160),
+        {
+          id: 'verify-probe',
+          name: '@dsh-fixture/verify-probe',
+          config: {
+            logFile: join(homeDir, 'step4-160-events.jsonl'),
+            mockToolCount: 160,
+            followupAfterTurn: 1,
+            followupText: 'search next turn marker',
+          },
+        },
+      ] })
+      const run160 = runHeadless(homeDir, 'step4-160.yml', patch160, ['tool search 160 tools'], { cwd: fiveFileWorkspace })
+      assert.equal(run160.status, 0, run160.stderr)
+      assert.match(run160.stdout, /tool-search-next-turn-finished/)
+      const calls160 = parseJsonLines(log160).filter(entry => entry.purpose === null)
+      assert.equal(calls160.length, 5)
+      assert.equal(JSON.stringify(calls160[0].tools), JSON.stringify(turn1Calls[0].tools),
+        '80 and 160 mock tools must produce the same constant-size first-Turn folded tools payload')
+      const transforms160 = parseJsonLines(searchProbe160).filter(row => row.event === 'view-transform')
+      assert.ok(transforms160[0].toolCount >= 160, '160-tool view transform sees the larger catalog')
+
+      // Cold unload: same session replayed with tool-search absent restores the Step 3 folded view.
+      const offLog = join(homeDir, 'step4-off-llm.jsonl')
+      const offPtcProbe = join(homeDir, 'step4-off-ptc-probe.jsonl')
+      const offPatch = patchYaml({ rows: [
+        fixtureRow(offLog, 'native-followup'),
+        freezeRow(join(homeDir, 'step4-off-freeze.jsonl')),
+        ptcRow(offPtcProbe),
+        {
+          id: 'verify-probe',
+          name: '@dsh-fixture/verify-probe',
+          config: { logFile: join(homeDir, 'step4-off-events.jsonl'), mockToolCount: 80 },
+        },
+      ] })
+      const offRun = runHeadless(homeDir, 'step4-off.yml', offPatch,
+        ['--session-id', sessionId, 'followup without tool search'], { cwd: fiveFileWorkspace })
+      assert.equal(offRun.status, 0, offRun.stderr)
+      assert.match(offRun.stdout, /native-followup-finished/)
+      const offCalls = parseJsonLines(offLog).filter(entry => entry.purpose === null)
+      assert.equal(offCalls.length, 1)
+      const offTools = offCalls[0].tools
+      assert.equal(offTools.length, 1)
+      assert.equal(offTools[0].name, 'run_code')
+      assert.match(offTools[0].description, /fixture_tool_42/,
+        'without tool-search the Step 3 folded view restores all visible tools')
+      assert.doesNotMatch(offTools[0].description, /search_tools/,
+        'unloaded tool-search must leave no search gateway in the view')
+      const offPtcRows = parseJsonLines(offPtcProbe)
+      const offSnapshots = offPtcRows.filter(row => row.event === 'view-snapshot' && row.sessionId === sessionId)
+      assert.ok(offSnapshots.length >= 1)
+      assert.equal(offSnapshots[0].seamApplied, false, 'ptc falls back to Step 3 direct view without a seam provider')
+      assert.equal(offSnapshots[0].toolNames.includes('search_tools'), false)
+      assert.ok(offSnapshots[0].toolNames.includes('fixture_tool_42'))
+      assert.ok(offSnapshots[0].toolCount >= 80, 'all mock tools are restored in the Step 3 folded view')
+
+      record('Step 4 tool search 80 tools',
+        'first-turn folded desc=' + String(searchFirstDescriptionChars) + ' chars vs baseline ' + String(baselineDescriptionChars) +
+        ' chars; 80/160 first-turn tools byte-identical; turn 1 steps byte-identical with hit not callable; ' +
+        'turn 2 signatures include fixture_tool_42 and call succeeds; activation record ignorable; ' +
+        'cold unload restored Step 3 view with ' + String(offSnapshots[0].toolCount) + ' folded tools and no search gateway')
+    }
+
+    // ---- Step 4b: in-process unload of tool-search restores Step 3 folded view ----
+    {
+      const log = join(homeDir, 'step4-toggle-llm.jsonl')
+      const ptcProbe = join(homeDir, 'step4-toggle-ptc-probe.jsonl')
+      const freezeProbe = join(homeDir, 'step4-toggle-freeze.jsonl')
+      const searchProbe = join(homeDir, 'step4-toggle-search-probe.jsonl')
+      const eventProbe = join(homeDir, 'step4-toggle-events.jsonl')
+      const patch = patchYaml({ rows: [
+        fixtureRow(log, 'tool-search-80'),
+        freezeRow(freezeProbe),
+        ptcRow(ptcProbe),
+        {
+          id: 'verify-probe',
+          name: '@dsh-fixture/verify-probe',
+          config: {
+            logFile: eventProbe,
+            mockToolCount: 80,
+            followupAfterTurn: 1,
+            followupText: 'search next turn marker',
+            toolSearchProbe: searchProbe,
+            unloadToolSearchAfterTurn: 1,
+          },
+        },
+      ] })
+      const run = runHeadless(homeDir, 'step4-toggle.yml', patch, ['tool search toggle'], { cwd: fiveFileWorkspace })
+      assert.equal(run.status, 0, run.stderr)
+      assert.match(run.stdout, /tool-search-next-turn-finished/)
+      const mainCalls = parseJsonLines(log).filter(entry => entry.purpose === null)
+      assert.equal(mainCalls.length, 5)
+      const sessionId = mainCalls[0].sessionId
+      const turn1Calls = mainCalls.slice(0, 3)
+      const turn2Calls = mainCalls.slice(3, 5)
+      const turn1ToolsBytes = turn1Calls.map(entry => JSON.stringify(entry.tools))
+      assert.equal(turn1ToolsBytes[1], turn1ToolsBytes[0])
+      assert.equal(turn1ToolsBytes[2], turn1ToolsBytes[0])
+      for (const entry of turn1Calls) {
+        assert.equal(entry.tools.length, 1)
+        assert.equal(entry.tools[0].name, 'run_code')
+        assert.match(entry.tools[0].description, /search_tools/)
+        assert.doesNotMatch(entry.tools[0].description, /fixture_tool_42/)
+      }
+      assert.match(toolMessageText(turn1Calls[2].messages), /"availableInCurrentTurn":false/)
+      for (const entry of turn2Calls) {
+        assert.equal(entry.tools.length, 1)
+        assert.equal(entry.tools[0].name, 'run_code')
+        assert.match(entry.tools[0].description, /fixture_tool_42/)
+        assert.doesNotMatch(entry.tools[0].description, /search_tools/,
+          'in-process unload must remove the search gateway from the Step 3 folded view')
+      }
+      assert.match(toolMessageText(turn2Calls[1].messages), /"activated":true/)
+
+      const probeRows = parseJsonLines(eventProbe)
+      assert.ok(probeRows.some(row => row.kind === 'tool-search-mounted'))
+      const unloadedRow = probeRows.find(row => row.kind === 'tool-search-unloaded')
+      assert.ok(unloadedRow, 'fixture must dispose the tool-search child plugin after turn 1')
+      assert.equal(unloadedRow.fiberUid, null)
+      const searchRows = parseJsonLines(searchProbe)
+      assert.ok(searchRows.some(row => row.event === 'activation-persisted'))
+      const searchDispose = searchRows.find(row => row.event === 'dispose')
+      assert.ok(searchDispose)
+      assert.equal(searchDispose.remainingProviders, 0)
+      assert.equal(searchDispose.remainingCatalogs, 0)
+      assert.equal(searchDispose.remainingPending, 0)
+
+      const ptcRows = parseJsonLines(ptcProbe)
+      const viewSnapshots = ptcRows.filter(row => row.event === 'view-snapshot' && row.sessionId === sessionId)
+      assert.ok(viewSnapshots.length >= 2)
+      assert.equal(viewSnapshots[0].seamApplied, true)
+      assert.deepEqual(viewSnapshots[0].toolNames, ['search_tools'])
+      assert.equal(viewSnapshots.at(-1).seamApplied, false, 'ptc falls back to Step 3 view after seam unload')
+      assert.equal(viewSnapshots.at(-1).toolNames.includes('search_tools'), false)
+      assert.ok(viewSnapshots.at(-1).toolNames.includes('fixture_tool_42'))
+      assert.ok(viewSnapshots.at(-1).toolCount >= 80)
+      assert.ok(ptcRows.some(row => row.event === 'tool-view-seam-detached'), 'ptc consumer sub-fiber must detach on unload')
+      assert.equal(ptcRows.find(row => row.event === 'dispose').poolAfter.disposed, true)
+      const freezeRows = parseJsonLines(freezeProbe)
+      const freezeSnapshots = freezeRows.filter(row => row.event === 'snapshot')
+      assert.ok(freezeSnapshots.length >= 2)
+      assert.equal(freezeRows.find(row => row.event === 'dispose').remainingSnapshots, 0)
+
+      record('Step 4 in-process unload',
+        'turn 1 view filtered with only search_tools and hit hidden until turn 2; after tool-search child dispose ptc detached seam and restored ' +
+        String(viewSnapshots.at(-1).toolCount) + ' folded tools without search gateway')
     }
 
   } finally {

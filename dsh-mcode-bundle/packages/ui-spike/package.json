@@ -1,0 +1,35 @@
+{
+  "name": "dsh-plugin-ui-spike",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Step 7 U0 spike: minimal reversible external Host + browser /client Cordis plugin proving dsh Web client seams (slots, right-sidebar tab, context menu, commandUi, Session Projection wire, Host command roundtrip).",
+  "type": "module",
+  "main": "host.js",
+  "exports": {
+    ".": "./host.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "host.js",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-session-store": "*",
+    "@deepseek-ai/schemastery": "*"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  }
+}

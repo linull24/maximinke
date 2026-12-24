@@ -1,8 +1,8 @@
 {
-  "name": "dsh-plugin-mcode-shell",
+  "name": "dsh-plugin-shell",
   "version": "0.1.0",
   "private": false,
-  "description": "Reversible empty-shell Cordis plugin used to validate OSS mounting of the maximinke dsh-mcode bundle.",
+  "description": "Reversible empty-shell Cordis plugin used to validate OSS mounting of the maximinke dsh bundle.",
   "type": "module",
   "main": "index.js",
   "exports": {

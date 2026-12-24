@@ -12,8 +12,9 @@ import { randomUUID } from 'node:crypto'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import z from '@deepseek-ai/schemastery'
+import * as toolSearchPlugin from '../../../packages/tool-search/index.js'
 
-export const name = '@mcode-fixture/verify-probe'
+export const name = '@dsh-fixture/verify-probe'
 export const inject = ['tools', 'sessions']
 
 export const Config = z.object({
@@ -21,9 +22,13 @@ export const Config = z.object({
   forkCheckTurn: z.natural().default(0),
   hotLoadTurn: z.natural().default(0),
   hotLoadAtStep: z.natural().default(0),
-  hotToolName: z.string().default('mcode_hot_tool'),
+  hotToolName: z.string().default('hot_tool'),
   followupAfterTurn: z.natural().default(0),
   followupText: z.string().default(''),
+  mockToolCount: z.natural().default(0),
+  mockToolPrefix: z.string().default('fixture_tool'),
+  toolSearchProbe: z.string().default(''),
+  unloadToolSearchAfterTurn: z.natural().default(0),
 })
 
 function appendLog(file, record) {
@@ -72,11 +77,11 @@ function fixtureTool(name, description) {
 
 function hotLoadPlugin(toolName) {
   return {
-    name: 'mcode-fixture-hot-tool',
+    name: 'dsh-fixture-hot-tool',
     apply(ctx) {
       ctx.effect(function* () {
         yield ctx.tools.register(fixtureTool(toolName, 'Test tool hot-loaded in the middle of a Turn.'))
-      }, 'mcode-fixture-hot-tool registration')
+      }, 'dsh-fixture-hot-tool registration')
     },
   }
 }
@@ -86,7 +91,7 @@ async function runForkCheck(ctx, agent, turn, log) {
   const last = Number(session.seq) - 1
   if (last < 0) return
   try {
-    const childId = 'session-mcode-fork-' + randomUUID()
+    const childId = 'session-fixture-fork-' + randomUUID()
     const childData = await session.readonlyView().fork(childId, { at: last })
     const child = ctx.sessions.prepare(childData, { mode: 'create' })
     const parentMessages = JSON.stringify(session.deriveMessages())
@@ -131,17 +136,39 @@ export function apply(ctx, config = {}) {
   const hotLoadAtStep = Number.isSafeInteger(config?.hotLoadAtStep) ? config.hotLoadAtStep : 0
   const hotToolName = typeof config?.hotToolName === 'string' && config.hotToolName !== ''
     ? config.hotToolName
-    : 'mcode_hot_tool'
+    : 'hot_tool'
   const followupAfterTurn = Number.isSafeInteger(config?.followupAfterTurn) ? config.followupAfterTurn : 0
   const followupText = typeof config?.followupText === 'string' ? config.followupText : ''
+  const mockToolCount = Number.isSafeInteger(config?.mockToolCount) && config.mockToolCount > 0 ? config.mockToolCount : 0
+  const mockToolPrefix = typeof config?.mockToolPrefix === 'string' && config.mockToolPrefix !== ''
+    ? config.mockToolPrefix
+    : 'fixture_tool'
+  const toolSearchProbe = typeof config?.toolSearchProbe === 'string' ? config.toolSearchProbe : ''
+  const unloadToolSearchAfterTurn = Number.isSafeInteger(config?.unloadToolSearchAfterTurn) ? config.unloadToolSearchAfterTurn : 0
   let hotLoaded = false
   let followupSent = false
+  let toolSearchFiber
+  let toolSearchUnloaded = false
 
   ctx.effect(function* () {
+    if (toolSearchProbe !== '') {
+      toolSearchFiber = ctx.plugin(toolSearchPlugin, { enabled: true, probeFile: toolSearchProbe })
+      appendLog(logFile, { kind: 'tool-search-mounted', fiberUid: toolSearchFiber?.uid ?? null })
+      yield () => {
+        if (toolSearchFiber !== undefined) void toolSearchFiber.dispose()
+      }
+    }
     yield ctx.tools.register(fixtureTool(
-      'mcode_fixture_echo',
+      'fixture_echo',
       'Fixture echo tool used by the deterministic verification adapter.',
     ))
+    for (let toolNumber = 1; toolNumber <= mockToolCount; toolNumber += 1) {
+      const suffix = String(toolNumber).padStart(2, '0')
+      yield ctx.tools.register(fixtureTool(
+        mockToolPrefix + '_' + suffix,
+        'Mock fixture tool number ' + String(toolNumber) + ' used by the deterministic tool-search verification adapter.',
+      ))
+    }
     yield ctx.on('session/event', (session, event) => {
       appendLog(logFile, {
         kind: 'session-event',
@@ -192,7 +219,7 @@ export function apply(ctx, config = {}) {
       })
     })
     yield ctx.on('agent/pre-step', async (payload, next) => {
-      const service = ctx.get('mcodePrefixFreeze')
+      const service = ctx.get('prefixFreeze')
       appendLog(logFile, {
         kind: 'pre-step',
         sessionId: String(payload.agent.session.id),
@@ -212,6 +239,16 @@ export function apply(ctx, config = {}) {
     yield ctx.on('agent/turn-stopping', async (payload) => {
       if (forkCheckTurn > 0 && payload.turn === forkCheckTurn) {
         await runForkCheck(ctx, payload.agent, payload.turn, logFile)
+      }
+      if (!toolSearchUnloaded && unloadToolSearchAfterTurn > 0 && payload.turn === unloadToolSearchAfterTurn && toolSearchFiber !== undefined) {
+        toolSearchUnloaded = true
+        await toolSearchFiber.dispose()
+        appendLog(logFile, {
+          kind: 'tool-search-unloaded',
+          sessionId: String(payload.agent.session.id),
+          turn: payload.turn,
+          fiberUid: toolSearchFiber?.uid ?? null,
+        })
       }
       if (!followupSent && followupAfterTurn > 0 && payload.turn === followupAfterTurn && followupText !== '') {
         followupSent = true
@@ -237,7 +274,7 @@ export function apply(ctx, config = {}) {
         messageCount: session.deriveMessages().length,
       })
     })
-  }, 'mcode-fixture-probe effects')
+  }, 'dsh-fixture-probe effects')
 }
 
 export { fixtureTool }

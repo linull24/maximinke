@@ -1,15 +1,25 @@
 {
-  "name": "dsh-mcode-bundle",
+  "name": "maximinke-dsh-bundle",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "External Cordis plugin bundle workspace for maximinke: reversible dsh plugins ported step by step from MCode.",
+  "description": "Public dsh plugin bundle workspace for maximinke: reversible external Cordis plugins for dsh 0.4.",
   "license": "MIT",
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
-    "test:unit": "node --test packages/shell/test/*.test.js packages/compactor/test/*.test.js packages/prefix-freeze/test/*.test.js packages/ptc-quickjs/test/*.test.js",
-    "verify:dsh": "node scripts/verify-dsh.mjs"
+    "test:async": "node --test packages/async/test/*.test.js",
+    "test:goal-review": "node --test packages/goal-review/test/*.test.js",
+    "test:unit": "node --test packages/shell/test/*.test.js packages/repeat-guard/test/*.test.js packages/compactor/test/*.test.js packages/prefix-freeze/test/*.test.js packages/ptc-quickjs/test/*.test.js packages/tool-search/test/*.test.js packages/async/test/*.test.js packages/goal-review/test/*.test.js packages/ui/test/*.test.js",
+    "verify:dsh": "node scripts/verify-dsh.mjs",
+    "verify:async": "node scripts/verify-step5a.mjs",
+    "verify:ptc-bg": "node scripts/verify-step5d.mjs",
+    "verify:ptc-bg-web": "node scripts/verify-step5d-web.mjs --no-browser",
+    "verify:ui-spike": "node scripts/verify-ui-spike.mjs",
+    "verify:all": "node scripts/verify-dsh.mjs && node scripts/verify-step5a.mjs && node scripts/verify-step5d.mjs && node scripts/verify-step5d-web.mjs --no-browser",
+    "test:ui": "node --test packages/ui/test/*.test.js",
+    "debug:session": "node scripts/debug-session.mjs inspect",
+    "watch:session-errors": "node scripts/debug-session.mjs watch"
   }
 }

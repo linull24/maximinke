@@ -6,13 +6,13 @@
 
 - 本机实际运行版本为 `dsh 0.3.0-rc.4`（启动包装脚本解析 npm 最新版）；仓库内另有 `0.2.2-rc.1` 源码参考。实现以实际运行的 0.3.0 API 行为为准（如 `ToolStep`、`sessionProjections.register()` 异步句柄、SQLite/JSONL 持久化读取准入）。
 - 真实验证使用隔离 `DSH_HOME`（临时目录），在其中创建 `profiles/headless` 并链接本仓库插件包，运行真实的 `dsh --profile headless`。不读取、不修改用户日常 `$HOME/.dsh` 的 profile、settings 或会话。
-- 验证夹具 `@mcode-fixture/verify-llm` 在进程内注册 `mcode-fixture` provider，确定性返回文本/工具调用并记录原始模型请求（`purpose`、`messages`、`tools`、`toolHistory`、`maxTokens` 等），不访问网络。
+- 验证夹具 `@dsh-fixture/verify-llm` 在进程内注册 `mcode-fixture` provider，确定性返回文本/工具调用并记录原始模型请求（`purpose`、`messages`、`tools`、`toolHistory`、`maxTokens` 等），不访问网络。
 - 验证脚本：`node dsh-mcode-bundle/scripts/verify-dsh.mjs`；临时目录默认验证后清理（`MINKE_KEEP_TMP=1` 可保留）。
 
 ## Step 0：工作区与可逆空壳插件
 
 - 工作区：`dsh-mcode-bundle/`，含 `package.json` workspace、`cordis.patch.yml` 挂载示例、`packages/` 插件包、`tests/fixtures/` 隔离夹具、`scripts/verify-dsh.mjs`。
-- 空壳插件：`dsh-plugin-mcode-shell`（`packages/shell/index.js`）。`apply(ctx)` 不修改共享上下文，只在 `ctx.effect()` 中注册一个可逆效应；验证专用 `probeFile` 非空时在激活/卸载时各写一行 JSONL。
+- 空壳插件：`dsh-plugin-shell`（`packages/shell/index.js`）。`apply(ctx)` 不修改共享上下文，只在 `ctx.effect()` 中注册一个可逆效应；验证专用 `probeFile` 非空时在激活/卸载时各写一行 JSONL。
 - `cordis.patch.yml` 是可传给 `--patch` 的覆盖层示例；也可以把 `insert` 行加入 profile 自己的 `cordis.patch.yml`。移除/注释行或加 `disabled: true` 即可启停。
 
 验证结果（真实 headless + 确定性夹具模型）：
@@ -21,7 +21,7 @@
 2. 移除 shell 条目后重跑 → 仍正常返回 `pong`，probe 文件不生成。
 3. 单测 `packages/shell/test/unit.test.js` 覆盖 effect disposer 只触发一次。
 
-## Step 1：`dsh-plugin-mcode-compactor`
+## Step 1：`dsh-plugin-compactor`
 
 ### 实现组成
 
@@ -56,12 +56,12 @@
   3. 同进程在 `agent/turn-stopping` 通过真实 `session.readonlyView().fork()` + `ctx.sessions.prepare()` 构造 fork 子会话，比较父子 `deriveMessages()`、`requestHeader()`、`toolHistory()` 全部一致。
   4. 注释掉 compactor 条目后以 `--session-id` 冷重放：dsh 正常加载会话（ignorable record 不阻塞），重建出的主请求前缀与压缩后请求逐字节一致；探针在会话日志中仍看到原始 `seed task` 用户消息与长 assistant 回复事件，确认原始历史未被删除/篡改。
 
-## Step 2：`dsh-plugin-mcode-prefix-freeze`
+## Step 2：`dsh-plugin-prefix-freeze`
 
 ### 实现组成
 
 - `src/store.js`：`FrozenTurnSnapshotStore` 维护 `Map<sessionId, FrozenTurnSnapshot>`；`set`/替换会释放旧 snapshot 的 release hook，`clear` 释放并清空全部 snapshot；`clonePresentation` 深拷贝 sections/contexts 并复制 variables。
-- Service：`McodePrefixFreeze` 通过 `ctx.provide('mcodePrefixFreeze', service)` 注册（该 provide 也在同一 `ctx.effect()` 内 yield），提供 `getSnapshot(sessionId)`、`snapshotCount`、`sessionIds()`。
+- Service：`McodePrefixFreeze` 通过 `ctx.provide('prefixFreeze', service)` 注册（该 provide 也在同一 `ctx.effect()` 内 yield），提供 `getSnapshot(sessionId)`、`snapshotCount`、`sessionIds()`。
 - Turn 快照：
   - 读取 `ctx.get('agents')?.turnBoundaryOf(session)` 的 `openTurnStartSeq`（失败时回退到最后一条 `turn/start` event seq）作为 `turnKey`。
   - 在首个 `system-prompt/assemble` 中缓存该 Turn 的装配结果（首次调用 `next()` 后深拷贝）；在首个 `agent/pre-step` 正式建立 snapshot，记录 System Prompt 段落/上下文/变量快照、当前生效工具集合（名称与轻量 schema），并在 `agent.ctx.tools` 上 `restrict({ allow: frozenNames })` 锁定本 Turn 后续 Step 的工具可见集。

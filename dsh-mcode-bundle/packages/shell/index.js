@@ -1,5 +1,5 @@
 /**
- * dsh-plugin-mcode-shell — Step 0 reversible shell plugin.
+ * dsh-plugin-shell — Step 0 reversible shell plugin.
  *
  * The shell registers one ctx.effect() and nothing else: apply(ctx) has no
  * shared-context side effect. When a probeFile is configured (for isolated
@@ -9,7 +9,7 @@
 
 import { appendFileSync } from 'node:fs'
 
-export const name = 'dsh-plugin-mcode-shell'
+export const name = 'dsh-plugin-shell'
 export const inject = []
 
 function recordProbe(file, event) {
@@ -37,5 +37,5 @@ export function apply(ctx, config = {}) {
       disposed = true
       recordProbe(probeFile, 'dispose')
     }
-  }, 'dsh-plugin-mcode-shell reversible effect')
+  }, 'dsh-plugin-shell reversible effect')
 }
